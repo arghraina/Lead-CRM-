@@ -1,0 +1,16 @@
+4
+api-gateway
+auth-service
+order-service
+payment-service
+3
+api-gateway auth-service
+api-gateway order-service
+order-service payment-service
+4
+auth-service|1|200|20|
+payment-service|0|500|120|Payment provider returned 500
+order-service|0|500|150|Order failed because payment failed
+api-gateway|0|500|180|Gateway failed because order failed
+1
+payment-service|Payment provider returned 500

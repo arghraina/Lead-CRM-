@@ -1,0 +1,5196 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+backend/
+  database/
+    schema.sql
+    seed.sql
+  rca-engine/
+    rca_engine.cpp
+    rca_engine.exe
+    test_payment.txt
+  services/
+    api-gateway/
+      src/
+        server.js
+    auth-service/
+      src/
+        server.js
+    inventory-service/
+      src/
+        server.js
+    order-service/
+      src/
+        server.js
+    payment-service/
+      src/
+        server.js
+    tracepilot-backend/
+      src/
+        server.js
+  shared/
+    db.js
+    httpClient.js
+    logger.js
+    trace.js
+  .env
+  .env.example
+  package.json
+  README.md
+frontend/
+  public/
+    favicon.svg
+    icons.svg
+  src/
+    api/
+      api.js
+    assets/
+      hero.png
+      react.svg
+      vite.svg
+    components/
+      DemoControls.jsx
+      Sidebar.jsx
+      StatCard.jsx
+      ThemeToggle.jsx
+      Topbar.jsx
+      TraceCard.jsx
+    pages/
+      Dashboard.jsx
+      IncidentDetails.jsx
+      Incidents.jsx
+      Logs.jsx
+      Services.jsx
+      TraceDetails.jsx
+      Traces.jsx
+    App.css
+    App.jsx
+    index.css
+    main.jsx
+  .gitignore
+  eslint.config.js
+  index.html
+  package.json
+  README.md
+  vite.config.js
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="backend/database/schema.sql">
+CREATE DATABASE IF NOT EXISTS tracepilot;
+USE tracepilot;
+
+DROP TABLE IF EXISTS root_cause_reports;
+DROP TABLE IF EXISTS incidents;
+DROP TABLE IF EXISTS error_logs;
+DROP TABLE IF EXISTS trace_spans;
+DROP TABLE IF EXISTS service_dependencies;
+DROP TABLE IF EXISTS services;
+
+CREATE TABLE services (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    service_name VARCHAR(100) NOT NULL UNIQUE,
+    service_type VARCHAR(50) DEFAULT 'backend',
+    port INT NULL,
+    base_url VARCHAR(255) NULL,
+    last_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE service_dependencies (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    from_service_id INT NOT NULL,
+    to_service_id INT NOT NULL,
+    dependency_type VARCHAR(50) DEFAULT 'HTTP',
+    call_count INT DEFAULT 1,
+    last_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (from_service_id) REFERENCES services(id) ON DELETE CASCADE,
+    FOREIGN KEY (to_service_id) REFERENCES services(id) ON DELETE CASCADE,
+
+    UNIQUE KEY unique_dependency (from_service_id, to_service_id, dependency_type)
+);
+
+CREATE TABLE trace_spans (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    trace_id VARCHAR(100) NOT NULL,
+    span_id VARCHAR(100) NOT NULL UNIQUE,
+    parent_span_id VARCHAR(100) NULL,
+
+    service_id INT NULL,
+    service_name VARCHAR(100) NOT NULL,
+
+    method VARCHAR(20) NULL,
+    route_path VARCHAR(255) NULL,
+    status_code INT NULL,
+    duration_ms INT NULL,
+
+    is_error BOOLEAN DEFAULT FALSE,
+    error_message TEXT NULL,
+
+    started_at DATETIME NULL,
+    ended_at DATETIME NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE SET NULL,
+
+    INDEX idx_trace_id (trace_id),
+    INDEX idx_service_name (service_name),
+    INDEX idx_is_error (is_error)
+);
+
+CREATE TABLE error_logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    trace_id VARCHAR(100) NULL,
+
+    service_id INT NULL,
+    service_name VARCHAR(100) NOT NULL,
+
+    level VARCHAR(20) DEFAULT 'error',
+    message TEXT NOT NULL,
+    metadata JSON NULL,
+
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE SET NULL,
+
+    INDEX idx_logs_trace_id (trace_id),
+    INDEX idx_logs_service_name (service_name)
+);
+
+CREATE TABLE incidents (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    trace_id VARCHAR(100) NULL,
+    root_service_name VARCHAR(100) NULL,
+
+    title VARCHAR(255) NOT NULL,
+    description TEXT NULL,
+    severity VARCHAR(50) DEFAULT 'high',
+    status VARCHAR(50) DEFAULT 'open',
+
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE root_cause_reports (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    incident_id INT NOT NULL,
+
+    root_service_name VARCHAR(100) NOT NULL,
+    confidence_score INT NOT NULL,
+
+    affected_services JSON NULL,
+    evidence JSON NULL,
+    suggested_fix TEXT NULL,
+
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE
+);
+</file>
+
+<file path="backend/database/seed.sql">
+-- TracePilot now discovers services and dependencies dynamically at runtime.
+-- Keep this file empty intentionally.
+</file>
+
+<file path="backend/rca-engine/rca_engine.cpp">
+#include <iostream>
+#include <vector>
+#include <string>
+#include <map>
+#include <queue>
+#include <algorithm>
+#include <cctype>
+#include <set>
+using namespace std;
+
+struct FailedSpan {
+    string serviceName;
+    int statusCode;
+    string errorMessage;
+};
+
+string escapeJson(string s) {
+    string res = "";
+
+    for(char ch : s) {
+        if(ch == '"') res += "\\\"";
+        else if(ch == '\\') res += "\\\\";
+        else if(ch == '\n') res += "\\n";
+        else res += ch;
+    }
+
+    return res;
+}
+
+string upperString(string s) {
+    for(char &ch : s) {
+        ch = toupper(ch);
+    }
+
+    return s;
+}
+
+bool containsWord(string s, vector<string> words) {
+    string t = upperString(s);
+
+    for(string w : words) {
+        w = upperString(w);
+
+        if(t.find(w) != string::npos) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+vector<string> splitByPipe(string line) {
+    vector<string> parts;
+    string cur = "";
+
+    for(char ch : line) {
+        if(ch == '|') {
+            parts.push_back(cur);
+            cur = "";
+        } else {
+            cur += ch;
+        }
+    }
+
+    parts.push_back(cur);
+    return parts;
+}
+
+vector<string> getAffectedServices(
+    string rootService,
+    map<string, vector<string>> &reverseGraph
+) {
+    vector<string> affectedServices;
+    queue<string> q;
+    set<string> vis;
+
+    q.push(rootService);
+    vis.insert(rootService);
+
+    while(!q.empty()) {
+        string node = q.front();
+        q.pop();
+
+        for(string parent : reverseGraph[node]) {
+            if(!vis.count(parent)) {
+                vis.insert(parent);
+                affectedServices.push_back(parent);
+                q.push(parent);
+            }
+        }
+    }
+
+    return affectedServices;
+}
+
+bool hasFailedDownstream(
+    string serviceName,
+    map<string, vector<string>> &graph,
+    set<string> &failedServices
+) {
+    queue<string> q;
+    set<string> vis;
+
+    q.push(serviceName);
+    vis.insert(serviceName);
+
+    while(!q.empty()) {
+        string node = q.front();
+        q.pop();
+
+        for(string child : graph[node]) {
+            if(!vis.count(child)) {
+                if(failedServices.count(child)) {
+                    return true;
+                }
+
+                vis.insert(child);
+                q.push(child);
+            }
+        }
+    }
+
+    return false;
+}
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    int failedCount;
+    cin >> failedCount;
+
+    string dummy;
+    getline(cin, dummy);
+
+    vector<FailedSpan> failedSpans;
+    map<string, FailedSpan> serviceFailureInfo;
+    set<string> failedServices;
+
+    for(int i = 0; i < failedCount; i++) {
+        string line;
+        getline(cin, line);
+
+        vector<string> parts = splitByPipe(line);
+
+        FailedSpan span;
+        span.serviceName = parts.size() > 0 ? parts[0] : "unknown-service";
+        span.statusCode = parts.size() > 1 ? stoi(parts[1]) : 0;
+        span.errorMessage = parts.size() > 2 ? parts[2] : "";
+
+        failedSpans.push_back(span);
+        failedServices.insert(span.serviceName);
+
+        if(!serviceFailureInfo.count(span.serviceName)) {
+            serviceFailureInfo[span.serviceName] = span;
+        } else {
+            if(span.statusCode > serviceFailureInfo[span.serviceName].statusCode) {
+                serviceFailureInfo[span.serviceName].statusCode = span.statusCode;
+            }
+
+            if(span.errorMessage.size()) {
+                serviceFailureInfo[span.serviceName].errorMessage += " " + span.errorMessage;
+            }
+        }
+    }
+
+    int n;
+    cin >> n;
+
+    map<string, vector<string>> graph;
+    map<string, vector<string>> reverseGraph;
+    set<string> services;
+
+    for(int i = 0; i < n; i++) {
+        string fromService, toService;
+        cin >> fromService >> toService;
+
+        graph[fromService].push_back(toService);
+        reverseGraph[toService].push_back(fromService);
+
+        services.insert(fromService);
+        services.insert(toService);
+    }
+
+    int m;
+    cin >> m;
+    getline(cin, dummy);
+
+    vector<pair<string, string>> logs;
+
+    for(int i = 0; i < m; i++) {
+        string line;
+        getline(cin, line);
+
+        size_t pos = line.find('|');
+
+        if(pos == string::npos) {
+            logs.push_back({"unknown-service", line});
+        } else {
+            string serviceName = line.substr(0, pos);
+            string message = line.substr(pos + 1);
+
+            logs.push_back({serviceName, message});
+        }
+    }
+
+    string rootService = "";
+    int bestScore = -1;
+    map<string, int> candidateScores;
+
+    for(auto it : serviceFailureInfo) {
+        string serviceName = it.first;
+        FailedSpan span = it.second;
+
+        bool hasRootErrorLog = false;
+        bool hasSpecificLog = false;
+
+        for(auto log : logs) {
+            if(log.first == serviceName) {
+                hasRootErrorLog = true;
+
+                if(containsWord(log.second, {
+                    "SECRET",
+                    "MISSING",
+                    "CONFIG",
+                    "TIMEOUT",
+                    "CONNECTION",
+                    "DATABASE",
+                    "PAYMENT",
+                    "FAILED"
+                })) {
+                    hasSpecificLog = true;
+                }
+            }
+        }
+
+        bool specificError = containsWord(span.errorMessage, {
+            "SECRET",
+            "MISSING",
+            "CONFIG",
+            "TIMEOUT",
+            "CONNECTION",
+            "DATABASE",
+            "PAYMENT",
+            "FAILED"
+        });
+
+        vector<string> affectedServices = getAffectedServices(serviceName, reverseGraph);
+
+        bool downstreamFailed = hasFailedDownstream(serviceName, graph, failedServices);
+
+        int score = 20;
+
+        if(span.statusCode >= 500) score += 20;
+        if(hasRootErrorLog) score += 15;
+        if(specificError) score += 20;
+        if(hasSpecificLog) score += 10;
+        if(!affectedServices.empty()) score += 10;
+
+        if(downstreamFailed) {
+            score -= 20;
+        } else {
+            score += 20;
+        }
+
+        score = max(score, 30);
+        score = min(score, 95);
+
+        candidateScores[serviceName] = score;
+
+        if(score > bestScore) {
+            bestScore = score;
+            rootService = serviceName;
+        } else if(score == bestScore) {
+            bool currentHasDownstream = hasFailedDownstream(serviceName, graph, failedServices);
+            bool bestHasDownstream = hasFailedDownstream(rootService, graph, failedServices);
+
+            if(!currentHasDownstream && bestHasDownstream) {
+                rootService = serviceName;
+            }
+        }
+    }
+
+    if(rootService == "" && failedSpans.size()) {
+        rootService = failedSpans[0].serviceName;
+        bestScore = 45;
+    }
+
+    FailedSpan rootSpan = serviceFailureInfo[rootService];
+
+    bool hasRootErrorLog = false;
+    bool hasSpecificLog = false;
+
+    for(auto log : logs) {
+        if(log.first == rootService) {
+            hasRootErrorLog = true;
+
+            if(containsWord(log.second, {
+                "SECRET",
+                "MISSING",
+                "CONFIG",
+                "TIMEOUT",
+                "CONNECTION",
+                "DATABASE",
+                "PAYMENT",
+                "FAILED"
+            })) {
+                hasSpecificLog = true;
+            }
+        }
+    }
+
+    bool specificError = containsWord(rootSpan.errorMessage, {
+        "SECRET",
+        "MISSING",
+        "CONFIG",
+        "TIMEOUT",
+        "CONNECTION",
+        "DATABASE",
+        "PAYMENT",
+        "FAILED"
+    });
+
+    bool downstreamFailed = hasFailedDownstream(rootService, graph, failedServices);
+
+    vector<string> affectedServices = getAffectedServices(rootService, reverseGraph);
+
+    vector<string> evidence;
+
+    evidence.push_back("RCA compared all failed services in the trace and selected " + rootService + " as the highest scoring root cause candidate.");
+
+    if(rootSpan.statusCode >= 500) {
+        evidence.push_back("The suspected root service returned a 5xx server error.");
+    }
+
+    if(hasRootErrorLog) {
+        evidence.push_back("Error logs exist for the suspected root service.");
+    }
+
+    if(!downstreamFailed) {
+        evidence.push_back(rootService + " has no failed downstream dependency, so it is likely the origin instead of only a wrapper failure.");
+    }
+
+    if(!affectedServices.empty()) {
+        evidence.push_back("Reverse dependency BFS found upstream services affected by this failure.");
+    }
+
+    if(specificError || hasSpecificLog) {
+        evidence.push_back("The error message contains a specific failure signal.");
+    }
+
+    string suggestedFix = "Check logs, configuration, recent changes, and downstream calls for " + rootService + ".";
+
+    if(containsWord(rootSpan.errorMessage, {"SECRET", "CONFIG", "MISSING"})) {
+        suggestedFix = "Verify environment variables, secrets, and configuration for " + rootService + ".";
+    } else if(containsWord(rootSpan.errorMessage, {"TIMEOUT", "SLOW"})) {
+        suggestedFix = "Check latency, network calls, timeout limits, and database queries in " + rootService + ".";
+    } else if(rootService.find("payment") != string::npos) {
+        suggestedFix = "Check payment credentials, payment provider connectivity, and payment-service error logs.";
+    } else if(rootService.find("inventory") != string::npos) {
+        suggestedFix = "Check stock reservation logic, inventory database queries, and inventory-service logs.";
+    } else if(rootService.find("auth") != string::npos) {
+        suggestedFix = "Check token validation, auth configuration, and auth-service logs.";
+    }
+
+    cout << "{";
+
+    cout << "\"rootService\":\"" << escapeJson(rootService) << "\",";
+    cout << "\"confidenceScore\":" << bestScore << ",";
+
+    cout << "\"affectedServices\":[";
+    for(int i = 0; i < (int)affectedServices.size(); i++) {
+        if(i) cout << ",";
+        cout << "\"" << escapeJson(affectedServices[i]) << "\"";
+    }
+    cout << "],";
+
+    cout << "\"evidence\":[";
+    for(int i = 0; i < (int)evidence.size(); i++) {
+        if(i) cout << ",";
+        cout << "\"" << escapeJson(evidence[i]) << "\"";
+    }
+    cout << "],";
+
+    cout << "\"suggestedFix\":\"" << escapeJson(suggestedFix) << "\"";
+
+    cout << "}";
+
+    return 0;
+}
+</file>
+
+<file path="backend/rca-engine/test_payment.txt">
+4
+api-gateway
+auth-service
+order-service
+payment-service
+3
+api-gateway auth-service
+api-gateway order-service
+order-service payment-service
+4
+auth-service|1|200|20|
+payment-service|0|500|120|Payment provider returned 500
+order-service|0|500|150|Order failed because payment failed
+api-gateway|0|500|180|Gateway failed because order failed
+1
+payment-service|Payment provider returned 500
+</file>
+
+<file path="backend/services/api-gateway/src/server.js">
+const express = require("express");
+const cors = require("cors");
+
+const traceMiddleware = require("../../../shared/trace");
+const httpClient = require("../../../shared/httpClient");
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const SERVICE_NAME = "api-gateway";
+const PORT = 5000;
+
+const AUTH_SERVICE_URL = "http://localhost:5001";
+const ORDER_SERVICE_URL = "http://localhost:5002";
+
+app.use(traceMiddleware({
+    serviceName: SERVICE_NAME,
+    port: PORT,
+    baseUrl: `http://localhost:${PORT}`
+}));
+
+app.get("/health", (req, res) => {
+    res.json({
+        status: "ok",
+        service: SERVICE_NAME
+    });
+});
+
+app.post("/order", async (req, res) => {
+    try {
+        const traceId = req.trace.traceId;
+        const parentSpanId = req.trace.spanId;
+
+        const authResponse = await httpClient.post({
+            url: `${AUTH_SERVICE_URL}/auth/validate`,
+            fromService: SERVICE_NAME,
+            toService: "auth-service",
+            traceId,
+            parentSpanId,
+            data: {
+                userId: req.body.userId
+            }
+        });
+
+        if (!authResponse.data.valid) {
+            return res.status(401).json({
+                error: "User authentication failed"
+            });
+        }
+
+        const orderResponse = await httpClient.post({
+            url: `${ORDER_SERVICE_URL}/orders`,
+            fromService: SERVICE_NAME,
+            toService: "order-service",
+            traceId,
+            parentSpanId,
+            data: {
+                userId: req.body.userId,
+                productId: req.body.productId,
+                amount: req.body.amount
+            }
+        });
+
+        res.json({
+            message: "Order completed from api-gateway",
+            traceId,
+            order: orderResponse.data
+        });
+    } catch (err) {
+        const message = err.response?.data?.error || err.message;
+        res.locals.traceErrorMessage = message;
+
+        res.status(500).json({
+            error: message
+        });
+    }
+});
+
+app.listen(PORT, async () => {
+    console.log(`${SERVICE_NAME} running on port ${PORT}`);
+
+    await httpClient.registerService(
+        SERVICE_NAME,
+        PORT,
+        `http://localhost:${PORT}`
+    );
+});
+</file>
+
+<file path="backend/services/auth-service/src/server.js">
+const express = require("express");
+const cors = require("cors");
+
+const traceMiddleware = require("../../../shared/trace");
+const httpClient = require("../../../shared/httpClient");
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const SERVICE_NAME = "auth-service";
+const PORT = 5001;
+
+let authMode = "normal";
+
+app.use(traceMiddleware({
+    serviceName: SERVICE_NAME,
+    port: PORT,
+    baseUrl: `http://localhost:${PORT}`
+}));
+
+app.get("/health", (req, res) => {
+    res.json({
+        status: "ok",
+        service: SERVICE_NAME,
+        mode: authMode
+    });
+});
+
+app.post("/mode", (req, res) => {
+    authMode = req.body.mode || "normal";
+
+    res.json({
+        message: "Auth mode updated",
+        mode: authMode
+    });
+});
+
+app.post("/auth/validate", (req, res) => {
+    if (authMode === "fail") {
+        res.locals.traceErrorMessage = "Auth service internal validation failed";
+
+        return res.status(500).json({
+            error: "Auth service internal validation failed"
+        });
+    }
+
+    if (authMode === "config_error") {
+        res.locals.traceErrorMessage = "JWT_SECRET missing in auth-service configuration";
+
+        return res.status(500).json({
+            error: "JWT_SECRET missing in auth-service configuration"
+        });
+    }
+
+    const userId = req.body.userId;
+
+    if (!userId) {
+        return res.status(401).json({
+            valid: false,
+            error: "Missing userId"
+        });
+    }
+
+    res.json({
+        valid: true,
+        userId,
+        service: SERVICE_NAME
+    });
+});
+
+app.listen(PORT, async () => {
+    console.log(`${SERVICE_NAME} running on port ${PORT}`);
+
+    await httpClient.registerService(
+        SERVICE_NAME,
+        PORT,
+        `http://localhost:${PORT}`
+    );
+});
+</file>
+
+<file path="backend/services/inventory-service/src/server.js">
+const express = require("express");
+const cors = require("cors");
+
+const traceMiddleware = require("../../../shared/trace");
+const httpClient = require("../../../shared/httpClient");
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const SERVICE_NAME = "inventory-service";
+const PORT = 5004;
+
+let inventoryMode = "normal";
+
+app.use(traceMiddleware({
+    serviceName: SERVICE_NAME,
+    port: PORT,
+    baseUrl: `http://localhost:${PORT}`
+}));
+
+app.get("/health", (req, res) => {
+    res.json({
+        status: "ok",
+        service: SERVICE_NAME,
+        mode: inventoryMode
+    });
+});
+
+app.post("/mode", (req, res) => {
+    inventoryMode = req.body.mode || "normal";
+
+    res.json({
+        message: "Inventory mode updated",
+        mode: inventoryMode
+    });
+});
+
+app.post("/inventory/reserve", (req, res) => {
+    if (inventoryMode === "fail") {
+        res.locals.traceErrorMessage = "Inventory reservation failed";
+
+        return res.status(500).json({
+            error: "Inventory reservation failed"
+        });
+    }
+
+    if (inventoryMode === "config_error") {
+        res.locals.traceErrorMessage = "INVENTORY_DB_URL missing in inventory-service configuration";
+
+        return res.status(500).json({
+            error: "INVENTORY_DB_URL missing in inventory-service configuration"
+        });
+    }
+
+    const productId = req.body.productId;
+
+    if (!productId) {
+        res.locals.traceErrorMessage = "Missing productId for inventory reservation";
+
+        return res.status(500).json({
+            error: "Missing productId for inventory reservation"
+        });
+    }
+
+    res.json({
+        message: "Inventory reserved",
+        productId,
+        service: SERVICE_NAME
+    });
+});
+
+app.listen(PORT, async () => {
+    console.log(`${SERVICE_NAME} running on port ${PORT}`);
+
+    await httpClient.registerService(
+        SERVICE_NAME,
+        PORT,
+        `http://localhost:${PORT}`
+    );
+});
+</file>
+
+<file path="backend/services/order-service/src/server.js">
+const express = require("express");
+const cors = require("cors");
+
+const traceMiddleware = require("../../../shared/trace");
+const httpClient = require("../../../shared/httpClient");
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const SERVICE_NAME = "order-service";
+const PORT = 5002;
+
+const PAYMENT_SERVICE_URL = "http://localhost:5003";
+const INVENTORY_SERVICE_URL = "http://localhost:5004";
+
+let orderMode = "normal";
+
+app.use(traceMiddleware({
+    serviceName: SERVICE_NAME,
+    port: PORT,
+    baseUrl: `http://localhost:${PORT}`
+}));
+
+app.get("/health", (req, res) => {
+    res.json({
+        status: "ok",
+        service: SERVICE_NAME,
+        mode: orderMode
+    });
+});
+
+app.post("/mode", (req, res) => {
+    orderMode = req.body.mode || "normal";
+
+    res.json({
+        message: "Order mode updated",
+        mode: orderMode
+    });
+});
+
+app.post("/orders", async (req, res) => {
+    try {
+        const traceId = req.trace.traceId;
+        const parentSpanId = req.trace.spanId;
+
+        if (orderMode === "fail") {
+            res.locals.traceErrorMessage = "Order service internal processing failed";
+
+            return res.status(500).json({
+                error: "Order service internal processing failed"
+            });
+        }
+
+        if (orderMode === "config_error") {
+            res.locals.traceErrorMessage = "ORDER_DB_URL missing in order-service configuration";
+
+            return res.status(500).json({
+                error: "ORDER_DB_URL missing in order-service configuration"
+            });
+        }
+
+        const paymentResponse = await httpClient.post({
+            url: `${PAYMENT_SERVICE_URL}/payment/charge`,
+            fromService: SERVICE_NAME,
+            toService: "payment-service",
+            traceId,
+            parentSpanId,
+            data: {
+                userId: req.body.userId,
+                amount: req.body.amount
+            }
+        });
+
+        const inventoryResponse = await httpClient.post({
+            url: `${INVENTORY_SERVICE_URL}/inventory/reserve`,
+            fromService: SERVICE_NAME,
+            toService: "inventory-service",
+            traceId,
+            parentSpanId,
+            data: {
+                productId: req.body.productId
+            }
+        });
+
+        res.json({
+            message: "Order created successfully",
+            payment: paymentResponse.data,
+            inventory: inventoryResponse.data
+        });
+    } catch (err) {
+        const message = err.response?.data?.error || err.message;
+        res.locals.traceErrorMessage = message;
+
+        res.status(500).json({
+            error: message
+        });
+    }
+});
+
+app.listen(PORT, async () => {
+    console.log(`${SERVICE_NAME} running on port ${PORT}`);
+
+    await httpClient.registerService(
+        SERVICE_NAME,
+        PORT,
+        `http://localhost:${PORT}`
+    );
+});
+</file>
+
+<file path="backend/services/payment-service/src/server.js">
+const express = require("express");
+const cors = require("cors");
+
+const traceMiddleware = require("../../../shared/trace");
+const httpClient = require("../../../shared/httpClient");
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const SERVICE_NAME = "payment-service";
+const PORT = 5003;
+
+let paymentMode = "normal";
+
+function delay(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+app.use(traceMiddleware({
+    serviceName: SERVICE_NAME,
+    port: PORT,
+    baseUrl: `http://localhost:${PORT}`
+}));
+
+app.get("/health", (req, res) => {
+    res.json({
+        status: "ok",
+        service: SERVICE_NAME,
+        mode: paymentMode
+    });
+});
+
+app.post("/mode", (req, res) => {
+    paymentMode = req.body.mode || "normal";
+
+    res.json({
+        message: "Payment mode updated",
+        mode: paymentMode
+    });
+});
+
+app.post("/payment/charge", async (req, res) => {
+    if (paymentMode === "fail") {
+        res.locals.traceErrorMessage = "Payment provider returned 500 error";
+
+        return res.status(500).json({
+            error: "Payment provider returned 500 error"
+        });
+    }
+
+    if (paymentMode === "config_error") {
+        res.locals.traceErrorMessage = "PAYMENT_SECRET missing in payment-service configuration";
+
+        return res.status(500).json({
+            error: "PAYMENT_SECRET missing in payment-service configuration"
+        });
+    }
+
+    if (paymentMode === "slow") {
+        await delay(2000);
+    }
+
+    res.json({
+        message: "Payment successful",
+        amount: req.body.amount,
+        mode: paymentMode
+    });
+});
+
+app.listen(PORT, async () => {
+    console.log(`${SERVICE_NAME} running on port ${PORT}`);
+
+    await httpClient.registerService(
+        SERVICE_NAME,
+        PORT,
+        `http://localhost:${PORT}`
+    );
+});
+</file>
+
+<file path="backend/services/tracepilot-backend/src/server.js">
+const express = require("express");
+const cors = require("cors");
+const axios = require("axios");
+const path = require("path");
+const { spawn } = require("child_process");
+
+require("dotenv").config({ path: path.join(__dirname, "../../../.env") });
+
+const db = require("../../../shared/db");
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const PORT = process.env.TRACEPILOT_BACKEND_PORT || 7000;
+
+const DEMO_SERVICES = {
+    "auth-service": "http://localhost:5001",
+    "order-service": "http://localhost:5002",
+    "payment-service": "http://localhost:5003",
+    "inventory-service": "http://localhost:5004"
+};
+
+function normalizeServiceName(name) {
+    if (!name) return null;
+    return String(name).trim();
+}
+
+function cleanForEngine(value) {
+    if (!value) return "";
+
+    return String(value)
+        .replace(/\n/g, " ")
+        .replace(/\r/g, " ")
+        .replace(/\|/g, "/")
+        .trim();
+}
+
+function parseJsonField(value, fallback) {
+    try {
+        if (!value) return fallback;
+        if (typeof value === "object") return value;
+        return JSON.parse(value);
+    } catch {
+        return fallback;
+    }
+}
+
+async function getOrCreateService(serviceName, serviceType = "backend", port = null, baseUrl = null) {
+    serviceName = normalizeServiceName(serviceName);
+
+    if (!serviceName) {
+        throw new Error("serviceName is required");
+    }
+
+    await db.query(
+        `
+        INSERT INTO services (service_name, service_type, port, base_url, last_seen_at)
+        VALUES (?, ?, ?, ?, NOW())
+        ON DUPLICATE KEY UPDATE
+            service_type = VALUES(service_type),
+            port = COALESCE(VALUES(port), port),
+            base_url = COALESCE(VALUES(base_url), base_url),
+            last_seen_at = NOW(),
+            updated_at = NOW()
+        `,
+        [serviceName, serviceType, port, baseUrl]
+    );
+
+    const [rows] = await db.query(
+        `SELECT id FROM services WHERE service_name = ?`,
+        [serviceName]
+    );
+
+    return rows[0].id;
+}
+
+async function callDemoServiceMode(serviceName, mode) {
+    const targetBaseUrl = DEMO_SERVICES[serviceName];
+
+    if (!targetBaseUrl) {
+        return {
+            ok: false,
+            serviceName,
+            mode,
+            error: "Invalid demo service name",
+            allowedServices: Object.keys(DEMO_SERVICES)
+        };
+    }
+
+    const targetUrl = `${targetBaseUrl}/mode`;
+
+    try {
+        const response = await axios.post(
+            targetUrl,
+            { mode },
+            {
+                timeout: 3000,
+                validateStatus: () => true
+            }
+        );
+
+        if (response.status < 200 || response.status >= 300) {
+            return {
+                ok: false,
+                serviceName,
+                mode,
+                targetUrl,
+                statusCode: response.status,
+                response: response.data
+            };
+        }
+
+        return {
+            ok: true,
+            serviceName,
+            mode,
+            targetUrl,
+            statusCode: response.status,
+            response: response.data
+        };
+    } catch (err) {
+        return {
+            ok: false,
+            serviceName,
+            mode,
+            targetUrl,
+            error: err.message,
+            code: err.code || null
+        };
+    }
+}
+
+async function runRcaEngine(inputText) {
+    return new Promise((resolve, reject) => {
+        const exePath = path.join(__dirname, "../../../rca-engine/rca_engine.exe");
+
+        const child = spawn(exePath, [], { windowsHide: true });
+
+        let output = "";
+        let errorOutput = "";
+
+        child.stdout.on("data", (data) => {
+            output += data.toString();
+        });
+
+        child.stderr.on("data", (data) => {
+            errorOutput += data.toString();
+        });
+
+        child.on("error", (err) => {
+            reject(err);
+        });
+
+        child.on("close", (code) => {
+            if (code !== 0) {
+                reject(new Error(errorOutput || "RCA engine failed"));
+                return;
+            }
+
+            try {
+                resolve(JSON.parse(output));
+            } catch {
+                reject(new Error("Invalid JSON returned by RCA engine: " + output));
+            }
+        });
+
+        child.stdin.write(inputText);
+        child.stdin.end();
+    });
+}
+
+app.get("/health", (req, res) => {
+    res.json({
+        status: "ok",
+        service: "tracepilot-backend"
+    });
+});
+
+app.get("/health/db", async (req, res) => {
+    try {
+        await db.query("SELECT 1");
+
+        res.json({
+            status: "ok",
+            database: "connected"
+        });
+    } catch (err) {
+        res.status(500).json({
+            status: "error",
+            message: err.message
+        });
+    }
+});
+
+app.post("/ingest/service", async (req, res) => {
+    try {
+        const serviceName = normalizeServiceName(req.body.serviceName || req.body.service_name);
+        const serviceType = req.body.serviceType || req.body.service_type || "backend";
+        const port = req.body.port || null;
+        const baseUrl = req.body.baseUrl || req.body.base_url || null;
+
+        if (!serviceName) {
+            return res.status(400).json({
+                error: "serviceName is required"
+            });
+        }
+
+        const serviceId = await getOrCreateService(serviceName, serviceType, port, baseUrl);
+
+        res.json({
+            message: "service ingested",
+            serviceId,
+            serviceName
+        });
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.post("/ingest/dependency", async (req, res) => {
+    try {
+        const fromService = normalizeServiceName(req.body.fromService || req.body.from_service);
+        const toService = normalizeServiceName(req.body.toService || req.body.to_service);
+        const dependencyType = req.body.dependencyType || req.body.dependency_type || "HTTP";
+
+        if (!fromService || !toService) {
+            return res.status(400).json({
+                error: "fromService and toService are required"
+            });
+        }
+
+        const fromServiceId = await getOrCreateService(fromService);
+        const toServiceId = await getOrCreateService(toService);
+
+        await db.query(
+            `
+            INSERT INTO service_dependencies
+                (from_service_id, to_service_id, dependency_type, call_count, last_seen_at)
+            VALUES (?, ?, ?, 1, NOW())
+            ON DUPLICATE KEY UPDATE
+                call_count = call_count + 1,
+                last_seen_at = NOW()
+            `,
+            [fromServiceId, toServiceId, dependencyType]
+        );
+
+        res.json({
+            message: "dependency ingested",
+            fromService,
+            toService,
+            dependencyType
+        });
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.post("/ingest/span", async (req, res) => {
+    try {
+        const {
+            traceId,
+            spanId,
+            parentSpanId,
+            serviceName,
+            method,
+            routePath,
+            statusCode,
+            durationMs,
+            isError,
+            errorMessage,
+            startedAt,
+            endedAt
+        } = req.body;
+
+        if (!traceId || !spanId || !serviceName) {
+            return res.status(400).json({
+                error: "traceId, spanId and serviceName are required"
+            });
+        }
+
+        const serviceId = await getOrCreateService(serviceName);
+
+        await db.query(
+            `
+            INSERT INTO trace_spans
+                (
+                    trace_id,
+                    span_id,
+                    parent_span_id,
+                    service_id,
+                    service_name,
+                    method,
+                    route_path,
+                    status_code,
+                    duration_ms,
+                    is_error,
+                    error_message,
+                    started_at,
+                    ended_at
+                )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                parent_span_id = VALUES(parent_span_id),
+                status_code = VALUES(status_code),
+                duration_ms = VALUES(duration_ms),
+                is_error = VALUES(is_error),
+                error_message = VALUES(error_message),
+                ended_at = VALUES(ended_at)
+            `,
+            [
+                traceId,
+                spanId,
+                parentSpanId || null,
+                serviceId,
+                serviceName,
+                method || null,
+                routePath || null,
+                statusCode || null,
+                durationMs || null,
+                isError ? 1 : 0,
+                errorMessage || null,
+                startedAt || null,
+                endedAt || null
+            ]
+        );
+
+        res.json({
+            message: "span ingested"
+        });
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.post("/ingest/log", async (req, res) => {
+    try {
+        const {
+            traceId,
+            serviceName,
+            level,
+            message,
+            metadata
+        } = req.body;
+
+        if (!serviceName || !message) {
+            return res.status(400).json({
+                error: "serviceName and message are required"
+            });
+        }
+
+        const serviceId = await getOrCreateService(serviceName);
+
+        await db.query(
+            `
+            INSERT INTO error_logs
+                (trace_id, service_id, service_name, level, message, metadata)
+            VALUES (?, ?, ?, ?, ?, ?)
+            `,
+            [
+                traceId || null,
+                serviceId,
+                serviceName,
+                level || "error",
+                message,
+                metadata ? JSON.stringify(metadata) : null
+            ]
+        );
+
+        res.json({
+            message: "log ingested"
+        });
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.get("/services", async (req, res) => {
+    try {
+        const [rows] = await db.query(
+            `
+            SELECT
+                s.id,
+                s.service_name,
+                s.service_type,
+                s.port,
+                s.base_url,
+                s.last_seen_at,
+                s.created_at,
+                COUNT(DISTINCT d1.id) AS outgoing_dependencies,
+                COUNT(DISTINCT d2.id) AS incoming_dependencies
+            FROM services s
+            LEFT JOIN service_dependencies d1 ON d1.from_service_id = s.id
+            LEFT JOIN service_dependencies d2 ON d2.to_service_id = s.id
+            GROUP BY s.id
+            ORDER BY s.service_name
+            `
+        );
+
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.get("/dependencies", async (req, res) => {
+    try {
+        const [rows] = await db.query(
+            `
+            SELECT
+                d.id,
+                from_s.service_name AS from_service,
+                to_s.service_name AS to_service,
+                d.dependency_type,
+                d.call_count,
+                d.last_seen_at,
+                d.created_at
+            FROM service_dependencies d
+            JOIN services from_s ON from_s.id = d.from_service_id
+            JOIN services to_s ON to_s.id = d.to_service_id
+            ORDER BY d.last_seen_at DESC
+            `
+        );
+
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.get("/traces", async (req, res) => {
+    try {
+        const [rows] = await db.query(
+            `
+            SELECT
+                trace_id,
+                MIN(started_at) AS started_at,
+                MAX(ended_at) AS ended_at,
+                COUNT(*) AS total_spans,
+                SUM(is_error) AS error_count,
+                MAX(duration_ms) AS max_duration_ms
+            FROM trace_spans
+            GROUP BY trace_id
+            ORDER BY ended_at DESC
+            LIMIT 100
+            `
+        );
+
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.get("/traces/:traceId", async (req, res) => {
+    try {
+        const [rows] = await db.query(
+            `
+            SELECT *
+            FROM trace_spans
+            WHERE trace_id = ?
+            ORDER BY started_at ASC
+            `,
+            [req.params.traceId]
+        );
+
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.delete("/traces/:traceId", async (req, res) => {
+    const traceId = req.params.traceId;
+
+    const connection = await db.getConnection();
+
+    try {
+        await connection.beginTransaction();
+
+        const [incidentRows] = await connection.query(
+            `
+            SELECT id
+            FROM incidents
+            WHERE trace_id = ?
+            `,
+            [traceId]
+        );
+
+        if (incidentRows.length > 0) {
+            await connection.query(
+                `
+                DELETE FROM root_cause_reports
+                WHERE incident_id IN (?)
+                `,
+                [incidentRows.map((x) => x.id)]
+            );
+        }
+
+        await connection.query(
+            `
+            DELETE FROM incidents
+            WHERE trace_id = ?
+            `,
+            [traceId]
+        );
+
+        await connection.query(
+            `
+            DELETE FROM error_logs
+            WHERE trace_id = ?
+            `,
+            [traceId]
+        );
+
+        await connection.query(
+            `
+            DELETE FROM trace_spans
+            WHERE trace_id = ?
+            `,
+            [traceId]
+        );
+
+        await connection.commit();
+
+        res.json({
+            message: "Trace deleted successfully"
+        });
+    } catch (err) {
+        await connection.rollback();
+
+        res.status(500).json({
+            error: err.message
+        });
+    } finally {
+        connection.release();
+    }
+});
+
+app.get("/logs", async (req, res) => {
+    try {
+        const [rows] = await db.query(
+            `
+            SELECT *
+            FROM error_logs
+            ORDER BY created_at DESC
+            LIMIT 100
+            `
+        );
+
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.get("/logs/:traceId", async (req, res) => {
+    try {
+        const [rows] = await db.query(
+            `
+            SELECT *
+            FROM error_logs
+            WHERE trace_id = ?
+            ORDER BY created_at DESC
+            `,
+            [req.params.traceId]
+        );
+
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.post("/incidents/detect", async (req, res) => {
+    try {
+        const [latestFailedSpans] = await db.query(
+            `
+            SELECT *
+            FROM trace_spans
+            WHERE is_error = 1
+            ORDER BY ended_at DESC
+            LIMIT 1
+            `
+        );
+
+        if (latestFailedSpans.length === 0) {
+            return res.json({
+                message: "No failed spans found",
+                incident: null
+            });
+        }
+
+        const latestTraceId = latestFailedSpans[0].trace_id;
+
+        const [existing] = await db.query(
+            `
+            SELECT *
+            FROM incidents
+            WHERE trace_id = ?
+            ORDER BY id DESC
+            LIMIT 1
+            `,
+            [latestTraceId]
+        );
+
+        if (existing.length > 0) {
+            return res.json({
+                message: "Incident already exists",
+                incident: existing[0]
+            });
+        }
+
+        const [failedSpans] = await db.query(
+            `
+            SELECT *
+            FROM trace_spans
+            WHERE trace_id = ? AND is_error = 1
+            ORDER BY ended_at ASC
+            `,
+            [latestTraceId]
+        );
+
+        const firstFailed = failedSpans[0];
+
+        const title = `Failure detected in trace ${latestTraceId}`;
+        const description = firstFailed.error_message || "One or more services returned 5xx errors";
+
+        const [result] = await db.query(
+            `
+            INSERT INTO incidents
+                (trace_id, root_service_name, title, description, severity, status)
+            VALUES (?, ?, ?, ?, ?, ?)
+            `,
+            [
+                latestTraceId,
+                null,
+                title,
+                description,
+                "high",
+                "open"
+            ]
+        );
+
+        const [incidentRows] = await db.query(
+            `SELECT * FROM incidents WHERE id = ?`,
+            [result.insertId]
+        );
+
+        res.json({
+            message: "Incident detected",
+            incident: incidentRows[0]
+        });
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.get("/incidents", async (req, res) => {
+    try {
+        const [rows] = await db.query(
+            `
+            SELECT *
+            FROM incidents
+            ORDER BY created_at DESC
+            `
+        );
+
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.get("/incidents/:id", async (req, res) => {
+    try {
+        const [incidentRows] = await db.query(
+            `SELECT * FROM incidents WHERE id = ?`,
+            [req.params.id]
+        );
+
+        if (incidentRows.length === 0) {
+            return res.status(404).json({
+                error: "Incident not found"
+            });
+        }
+
+        const [reportRows] = await db.query(
+            `
+            SELECT *
+            FROM root_cause_reports
+            WHERE incident_id = ?
+            ORDER BY created_at DESC
+            LIMIT 1
+            `,
+            [req.params.id]
+        );
+
+        const incident = incidentRows[0];
+
+        let rcaReport = null;
+
+        if (reportRows.length > 0) {
+            rcaReport = {
+                ...reportRows[0],
+                affected_services: parseJsonField(reportRows[0].affected_services, []),
+                evidence: parseJsonField(reportRows[0].evidence, [])
+            };
+        }
+
+        res.json({
+            incident,
+            rcaReport
+        });
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.post("/incidents/:id/analyze", async (req, res) => {
+    try {
+        const [incidentRows] = await db.query(
+            `SELECT * FROM incidents WHERE id = ?`,
+            [req.params.id]
+        );
+
+        if (incidentRows.length === 0) {
+            return res.status(404).json({
+                error: "Incident not found"
+            });
+        }
+
+        const incident = incidentRows[0];
+
+        const [failedSpans] = await db.query(
+            `
+            SELECT
+                service_name,
+                status_code,
+                error_message,
+                ended_at
+            FROM trace_spans
+            WHERE trace_id = ? AND is_error = 1
+            ORDER BY ended_at ASC
+            `,
+            [incident.trace_id]
+        );
+
+        if (failedSpans.length === 0) {
+            return res.status(400).json({
+                error: "No failed span found for this incident"
+            });
+        }
+
+        const [dependencies] = await db.query(
+            `
+            SELECT
+                from_s.service_name AS from_service,
+                to_s.service_name AS to_service
+            FROM service_dependencies d
+            JOIN services from_s ON from_s.id = d.from_service_id
+            JOIN services to_s ON to_s.id = d.to_service_id
+            `
+        );
+
+        const [logs] = await db.query(
+            `
+            SELECT service_name, message
+            FROM error_logs
+            WHERE trace_id = ?
+            ORDER BY created_at ASC
+            `,
+            [incident.trace_id]
+        );
+
+        let input = "";
+
+        input += `${failedSpans.length}\n`;
+
+        for (const span of failedSpans) {
+            input += `${cleanForEngine(span.service_name)}|${span.status_code || 0}|${cleanForEngine(span.error_message)}\n`;
+        }
+
+        input += `${dependencies.length}\n`;
+
+        for (const dep of dependencies) {
+            input += `${cleanForEngine(dep.from_service)} ${cleanForEngine(dep.to_service)}\n`;
+        }
+
+        input += `${logs.length}\n`;
+
+        for (const log of logs) {
+            input += `${cleanForEngine(log.service_name)}|${cleanForEngine(log.message)}\n`;
+        }
+
+        const report = await runRcaEngine(input);
+
+        await db.query(
+            `
+            INSERT INTO root_cause_reports
+                (
+                    incident_id,
+                    root_service_name,
+                    confidence_score,
+                    affected_services,
+                    evidence,
+                    suggested_fix
+                )
+            VALUES (?, ?, ?, ?, ?, ?)
+            `,
+            [
+                incident.id,
+                report.rootService,
+                report.confidenceScore,
+                JSON.stringify(report.affectedServices || []),
+                JSON.stringify(report.evidence || []),
+                report.suggestedFix || null
+            ]
+        );
+
+        await db.query(
+            `
+            UPDATE incidents
+            SET status = 'analyzed', root_service_name = ?
+            WHERE id = ?
+            `,
+            [report.rootService, incident.id]
+        );
+
+        res.json({
+            message: "RCA analysis completed",
+            report
+        });
+    } catch (err) {
+        res.status(500).json({
+            error: err.message
+        });
+    }
+});
+
+app.get("/demo/services", (req, res) => {
+    res.json({
+        services: Object.keys(DEMO_SERVICES)
+    });
+});
+
+app.post("/demo/service-mode", async (req, res) => {
+    const serviceName = normalizeServiceName(req.body.serviceName);
+    const mode = req.body.mode || "normal";
+
+    const result = await callDemoServiceMode(serviceName, mode);
+
+    if (!result.ok) {
+        return res.status(500).json({
+            error: "Failed to update demo service mode",
+            result
+        });
+    }
+
+    res.json({
+        message: `${serviceName} mode updated`,
+        serviceName,
+        mode,
+        result
+    });
+});
+
+app.post("/demo/reset-modes", async (req, res) => {
+    const results = [];
+
+    for (const serviceName of Object.keys(DEMO_SERVICES)) {
+        const result = await callDemoServiceMode(serviceName, "normal");
+        results.push(result);
+    }
+
+    const failed = results.filter((item) => !item.ok);
+
+    if (failed.length > 0) {
+        return res.status(500).json({
+            error: "Some demo services failed to reset",
+            results
+        });
+    }
+
+    res.json({
+        message: "Demo services reset to normal mode",
+        results
+    });
+});
+
+app.post("/demo/payment-mode", async (req, res) => {
+    const mode = req.body.mode || "normal";
+
+    const result = await callDemoServiceMode("payment-service", mode);
+
+    if (!result.ok) {
+        return res.status(500).json({
+            error: "Failed to update payment-service mode",
+            result
+        });
+    }
+
+    res.json({
+        message: "payment-service mode updated",
+        mode,
+        result
+    });
+});
+
+app.post("/demo/order", async (req, res) => {
+    try {
+        const response = await axios.post("http://localhost:5000/order", {
+            userId: req.body.userId || 1,
+            productId: req.body.productId || 101,
+            amount: req.body.amount || 999
+        });
+
+        res.json(response.data);
+    } catch (err) {
+        const status = err.response?.status || 500;
+        const traceId =
+            err.response?.data?.traceId ||
+            err.response?.headers?.["x-trace-id"] ||
+            null;
+
+        res.status(status).json({
+            error: err.response?.data?.error || err.message,
+            traceId,
+            gatewayStatus: status,
+            gatewayResponse: err.response?.data || null
+        });
+    }
+});
+
+app.listen(PORT, () => {
+    console.log(`TracePilot backend running on port ${PORT}`);
+});
+</file>
+
+<file path="backend/shared/db.js">
+const mysql = require("mysql2/promise");
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
+
+const db = mysql.createPool({
+    host: process.env.DB_HOST || "localhost",
+    user: process.env.DB_USER || "root",
+    password: process.env.DB_PASSWORD || "",
+    database: process.env.DB_NAME || "tracepilot",
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0
+});
+
+module.exports = db;
+</file>
+
+<file path="backend/shared/httpClient.js">
+const axios = require("axios");
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
+
+const TRACEPILOT_URL = process.env.TRACEPILOT_URL || "http://localhost:7000";
+
+async function safePost(url, data) {
+    try {
+        await axios.post(url, data, { timeout: 1500 });
+    } catch (err) {
+        console.log("TracePilot ingestion failed:", err.message);
+    }
+}
+
+async function registerService(serviceName, port, baseUrl) {
+    if (!serviceName) return;
+
+    await safePost(`${TRACEPILOT_URL}/ingest/service`, {
+        serviceName,
+        serviceType: "backend",
+        port,
+        baseUrl
+    });
+}
+
+async function registerDependency(fromService, toService, dependencyType = "HTTP") {
+    if (!fromService || !toService) return;
+
+    await safePost(`${TRACEPILOT_URL}/ingest/dependency`, {
+        fromService,
+        toService,
+        dependencyType
+    });
+}
+
+async function request({
+    method,
+    url,
+    fromService,
+    toService,
+    traceId,
+    parentSpanId = null,
+    data = {},
+    headers = {},
+    timeout = 5000
+}) {
+    await registerDependency(fromService, toService, "HTTP");
+
+    const finalHeaders = {
+        ...headers,
+        "x-trace-id": traceId,
+        "x-caller-service": fromService
+    };
+
+    if (parentSpanId) {
+        finalHeaders["x-parent-span-id"] = parentSpanId;
+    }
+
+    return axios({
+        method,
+        url,
+        data,
+        headers: finalHeaders,
+        timeout
+    });
+}
+
+async function get({
+    url,
+    fromService,
+    toService,
+    traceId,
+    parentSpanId = null,
+    headers = {},
+    timeout = 5000
+}) {
+    return request({
+        method: "GET",
+        url,
+        fromService,
+        toService,
+        traceId,
+        parentSpanId,
+        headers,
+        timeout
+    });
+}
+
+async function post({
+    url,
+    fromService,
+    toService,
+    traceId,
+    parentSpanId = null,
+    data = {},
+    headers = {},
+    timeout = 5000
+}) {
+    return request({
+        method: "POST",
+        url,
+        fromService,
+        toService,
+        traceId,
+        parentSpanId,
+        data,
+        headers,
+        timeout
+    });
+}
+
+module.exports = {
+    registerService,
+    registerDependency,
+    get,
+    post
+};
+</file>
+
+<file path="backend/shared/logger.js">
+const axios = require("axios");
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
+
+const TRACEPILOT_URL = process.env.TRACEPILOT_URL || "http://localhost:7000";
+
+async function logError(traceId, serviceName, message, metadata = {}) {
+    try {
+        await axios.post(`${TRACEPILOT_URL}/ingest/log`, {
+            traceId,
+            serviceName,
+            level: "error",
+            message,
+            metadata
+        });
+    } catch (err) {
+        console.log("TracePilot log ingestion failed:", err.message);
+    }
+}
+
+module.exports = {
+    logError
+};
+</file>
+
+<file path="backend/shared/trace.js">
+const axios = require("axios");
+const { randomUUID } = require("crypto");
+const path = require("path");
+
+require("dotenv").config({ path: path.join(__dirname, "../.env") });
+
+const TRACEPILOT_URL = process.env.TRACEPILOT_URL || "http://localhost:7000";
+
+function pad(value) {
+    return String(value).padStart(2, "0");
+}
+
+function toMysqlDate(date) {
+    const year = date.getFullYear();
+    const month = pad(date.getMonth() + 1);
+    const day = pad(date.getDate());
+    const hours = pad(date.getHours());
+    const minutes = pad(date.getMinutes());
+    const seconds = pad(date.getSeconds());
+
+    return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+}
+
+async function safePost(url, data) {
+    try {
+        await axios.post(url, data, { timeout: 1500 });
+    } catch (err) {
+        console.log("TracePilot ingestion failed:", err.message);
+    }
+}
+
+function shouldSkipTracing(req) {
+    const routePath = req.path || req.originalUrl || req.url || "";
+
+    if (routePath === "/health") return true;
+    if (routePath === "/mode") return true;
+    if (routePath === "/favicon.ico") return true;
+
+    return false;
+}
+
+function traceMiddleware({ serviceName, port, baseUrl }) {
+    return function (req, res, next) {
+        if (shouldSkipTracing(req)) {
+            return next();
+        }
+
+        const traceId = req.headers["x-trace-id"] || randomUUID();
+        const parentSpanId = req.headers["x-parent-span-id"] || null;
+        const spanId = randomUUID();
+
+        const startedAt = new Date();
+
+        req.trace = {
+            traceId,
+            spanId,
+            parentSpanId,
+            serviceName
+        };
+
+        res.setHeader("x-trace-id", traceId);
+        res.setHeader("x-span-id", spanId);
+
+        res.on("finish", async () => {
+            const endedAt = new Date();
+            const durationMs = endedAt.getTime() - startedAt.getTime();
+
+            const isError = res.statusCode >= 500;
+            const errorMessage = res.locals.traceErrorMessage || null;
+
+            await safePost(`${TRACEPILOT_URL}/ingest/service`, {
+                serviceName,
+                serviceType: "backend",
+                port,
+                baseUrl
+            });
+
+            await safePost(`${TRACEPILOT_URL}/ingest/span`, {
+                traceId,
+                spanId,
+                parentSpanId,
+                serviceName,
+                method: req.method,
+                routePath: req.originalUrl,
+                statusCode: res.statusCode,
+                durationMs,
+                isError,
+                errorMessage,
+                startedAt: toMysqlDate(startedAt),
+                endedAt: toMysqlDate(endedAt)
+            });
+
+            if (isError) {
+                await safePost(`${TRACEPILOT_URL}/ingest/log`, {
+                    traceId,
+                    serviceName,
+                    level: "error",
+                    message: errorMessage || `HTTP ${res.statusCode} error in ${serviceName}`,
+                    metadata: {
+                        method: req.method,
+                        routePath: req.originalUrl,
+                        statusCode: res.statusCode,
+                        durationMs
+                    }
+                });
+            }
+        });
+
+        next();
+    };
+}
+
+module.exports = traceMiddleware;
+</file>
+
+<file path="backend/.env">
+DB_HOST=localhost
+DB_USER=root
+DB_PASSWORD=root123
+DB_NAME=tracepilot
+
+API_GATEWAY_PORT=5000
+AUTH_SERVICE_PORT=5001
+ORDER_SERVICE_PORT=5002
+PAYMENT_SERVICE_PORT=5003
+INVENTORY_SERVICE_PORT=5004
+TRACEPILOT_BACKEND_PORT=7000
+TRACEPILOT_URL=http://localhost:7000
+</file>
+
+<file path="backend/.env.example">
+DB_HOST=localhost
+DB_USER=root
+DB_PASSWORD=
+DB_NAME=tracepilot
+
+API_GATEWAY_PORT=5000
+AUTH_SERVICE_PORT=5001
+ORDER_SERVICE_PORT=5002
+PAYMENT_SERVICE_PORT=5003
+INVENTORY_SERVICE_PORT=5004
+TRACEPILOT_BACKEND_PORT=7000
+</file>
+
+<file path="backend/package.json">
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "gateway": "nodemon services/api-gateway/src/server.js",
+    "auth": "nodemon services/auth-service/src/server.js",
+    "order": "nodemon services/order-service/src/server.js",
+    "payment": "nodemon services/payment-service/src/server.js",
+    "inventory": "nodemon services/inventory-service/src/server.js",
+    "tracepilot": "nodemon services/tracepilot-backend/src/server.js",
+    "dev": "concurrently \"npm run gateway\" \"npm run auth\" \"npm run order\" \"npm run payment\" \"npm run inventory\" \"npm run tracepilot\""
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "axios": "^1.18.1",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "mysql2": "^3.22.5",
+    "uuid": "^14.0.1"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.3",
+    "nodemon": "^3.1.14"
+  }
+}
+</file>
+
+<file path="backend/README.md">
+
+</file>
+
+<file path="frontend/public/favicon.svg">
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="46" fill="none" viewBox="0 0 48 46"><path fill="#863bff" d="M25.946 44.938c-.664.845-2.021.375-2.021-.698V33.937a2.26 2.26 0 0 0-2.262-2.262H10.287c-.92 0-1.456-1.04-.92-1.788l7.48-10.471c1.07-1.497 0-3.578-1.842-3.578H1.237c-.92 0-1.456-1.04-.92-1.788L10.013.474c.214-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.471c-1.07 1.498 0 3.579 1.842 3.579h11.377c.943 0 1.473 1.088.89 1.83L25.947 44.94z" style="fill:#863bff;fill:color(display-p3 .5252 .23 1);fill-opacity:1"/><mask id="a" width="48" height="46" x="0" y="0" maskUnits="userSpaceOnUse" style="mask-type:alpha"><path fill="#000" d="M25.842 44.938c-.664.844-2.021.375-2.021-.698V33.937a2.26 2.26 0 0 0-2.262-2.262H10.183c-.92 0-1.456-1.04-.92-1.788l7.48-10.471c1.07-1.498 0-3.579-1.842-3.579H1.133c-.92 0-1.456-1.04-.92-1.787L9.91.473c.214-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.471c-1.07 1.498 0 3.578 1.842 3.578h11.377c.943 0 1.473 1.088.89 1.832L25.843 44.94z" style="fill:#000;fill-opacity:1"/></mask><g mask="url(#a)"><g filter="url(#b)"><ellipse cx="5.508" cy="14.704" fill="#ede6ff" rx="5.508" ry="14.704" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -4.47 31.516)"/></g><g filter="url(#c)"><ellipse cx="10.399" cy="29.851" fill="#ede6ff" rx="10.399" ry="29.851" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -39.328 7.883)"/></g><g filter="url(#d)"><ellipse cx="5.508" cy="30.487" fill="#7e14ff" rx="5.508" ry="30.487" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.814 -25.913 -14.639)scale(1 -1)"/></g><g filter="url(#e)"><ellipse cx="5.508" cy="30.599" fill="#7e14ff" rx="5.508" ry="30.599" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.814 -32.644 -3.334)scale(1 -1)"/></g><g filter="url(#f)"><ellipse cx="5.508" cy="30.599" fill="#7e14ff" rx="5.508" ry="30.599" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -34.34 30.47)"/></g><g filter="url(#g)"><ellipse cx="14.072" cy="22.078" fill="#ede6ff" rx="14.072" ry="22.078" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="rotate(93.35 24.506 48.493)scale(-1 1)"/></g><g filter="url(#h)"><ellipse cx="3.47" cy="21.501" fill="#7e14ff" rx="3.47" ry="21.501" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.009 28.708 47.59)scale(-1 1)"/></g><g filter="url(#i)"><ellipse cx="3.47" cy="21.501" fill="#7e14ff" rx="3.47" ry="21.501" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.009 28.708 47.59)scale(-1 1)"/></g><g filter="url(#j)"><ellipse cx=".387" cy="8.972" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(39.51 .387 8.972)"/></g><g filter="url(#k)"><ellipse cx="47.523" cy="-6.092" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 47.523 -6.092)"/></g><g filter="url(#l)"><ellipse cx="41.412" cy="6.333" fill="#47bfff" rx="5.971" ry="9.665" style="fill:#47bfff;fill:color(display-p3 .2799 .748 1);fill-opacity:1" transform="rotate(37.892 41.412 6.333)"/></g><g filter="url(#m)"><ellipse cx="-1.879" cy="38.332" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 -1.88 38.332)"/></g><g filter="url(#n)"><ellipse cx="-1.879" cy="38.332" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 -1.88 38.332)"/></g><g filter="url(#o)"><ellipse cx="35.651" cy="29.907" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 35.651 29.907)"/></g><g filter="url(#p)"><ellipse cx="38.418" cy="32.4" fill="#47bfff" rx="5.971" ry="15.297" style="fill:#47bfff;fill:color(display-p3 .2799 .748 1);fill-opacity:1" transform="rotate(37.892 38.418 32.4)"/></g></g><defs><filter id="b" width="60.045" height="41.654" x="-19.77" y="16.149" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="c" width="90.34" height="51.437" x="-54.613" y="-7.533" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="d" width="79.355" height="29.4" x="-49.64" y="2.03" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="e" width="79.579" height="29.4" x="-45.045" y="20.029" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="f" width="79.579" height="29.4" x="-43.513" y="21.178" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="g" width="74.749" height="58.852" x="15.756" y="-17.901" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="h" width="61.377" height="25.362" x="23.548" y="2.284" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="i" width="61.377" height="25.362" x="23.548" y="2.284" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="j" width="56.045" height="63.649" x="-27.636" y="-22.853" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="k" width="54.814" height="64.646" x="20.116" y="-38.415" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="l" width="33.541" height="35.313" x="24.641" y="-11.323" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="m" width="54.814" height="64.646" x="-29.286" y="6.009" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="n" width="54.814" height="64.646" x="-29.286" y="6.009" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="o" width="54.814" height="64.646" x="8.244" y="-2.416" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="p" width="39.409" height="43.623" x="18.713" y="10.588" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter></defs></svg>
+</file>
+
+<file path="frontend/public/icons.svg">
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="bluesky-icon" viewBox="0 0 16 17">
+    <g clip-path="url(#bluesky-clip)"><path fill="#08060d" d="M7.75 7.735c-.693-1.348-2.58-3.86-4.334-5.097-1.68-1.187-2.32-.981-2.74-.79C.188 2.065.1 2.812.1 3.251s.241 3.602.398 4.13c.52 1.744 2.367 2.333 4.07 2.145-2.495.37-4.71 1.278-1.805 4.512 3.196 3.309 4.38-.71 4.987-2.746.608 2.036 1.307 5.91 4.93 2.746 2.72-2.746.747-4.143-1.747-4.512 1.702.189 3.55-.4 4.07-2.145.156-.528.397-3.691.397-4.13s-.088-1.186-.575-1.406c-.42-.19-1.06-.395-2.741.79-1.755 1.24-3.64 3.752-4.334 5.099"/></g>
+    <defs><clipPath id="bluesky-clip"><path fill="#fff" d="M.1.85h15.3v15.3H.1z"/></clipPath></defs>
+  </symbol>
+  <symbol id="discord-icon" viewBox="0 0 20 19">
+    <path fill="#08060d" d="M16.224 3.768a14.5 14.5 0 0 0-3.67-1.153c-.158.286-.343.67-.47.976a13.5 13.5 0 0 0-4.067 0c-.128-.306-.317-.69-.476-.976A14.4 14.4 0 0 0 3.868 3.77C1.546 7.28.916 10.703 1.231 14.077a14.7 14.7 0 0 0 4.5 2.306q.545-.748.965-1.587a9.5 9.5 0 0 1-1.518-.74q.191-.14.372-.293c2.927 1.369 6.107 1.369 8.999 0q.183.152.372.294-.723.437-1.52.74.418.838.963 1.588a14.6 14.6 0 0 0 4.504-2.308c.37-3.911-.63-7.302-2.644-10.309m-9.13 8.234c-.878 0-1.599-.82-1.599-1.82 0-.998.705-1.82 1.6-1.82.894 0 1.614.82 1.599 1.82.001 1-.705 1.82-1.6 1.82m5.91 0c-.878 0-1.599-.82-1.599-1.82 0-.998.705-1.82 1.6-1.82.893 0 1.614.82 1.599 1.82 0 1-.706 1.82-1.6 1.82"/>
+  </symbol>
+  <symbol id="documentation-icon" viewBox="0 0 21 20">
+    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="m15.5 13.333 1.533 1.322c.645.555.967.833.967 1.178s-.322.623-.967 1.179L15.5 18.333m-3.333-5-1.534 1.322c-.644.555-.966.833-.966 1.178s.322.623.966 1.179l1.534 1.321"/>
+    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M17.167 10.836v-4.32c0-1.41 0-2.117-.224-2.68-.359-.906-1.118-1.621-2.08-1.96-.599-.21-1.349-.21-2.848-.21-2.623 0-3.935 0-4.983.369-1.684.591-3.013 1.842-3.641 3.428C3 6.449 3 7.684 3 10.154v2.122c0 2.558 0 3.838.706 4.726q.306.383.713.671c.76.536 1.79.64 3.581.66"/>
+    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M3 10a2.78 2.78 0 0 1 2.778-2.778c.555 0 1.209.097 1.748-.047.48-.129.854-.503.982-.982.145-.54.048-1.194.048-1.749a2.78 2.78 0 0 1 2.777-2.777"/>
+  </symbol>
+  <symbol id="github-icon" viewBox="0 0 19 19">
+    <path fill="#08060d" fill-rule="evenodd" d="M9.356 1.85C5.05 1.85 1.57 5.356 1.57 9.694a7.84 7.84 0 0 0 5.324 7.44c.387.079.528-.168.528-.376 0-.182-.013-.805-.013-1.454-2.165.467-2.616-.935-2.616-.935-.349-.91-.864-1.143-.864-1.143-.71-.48.051-.48.051-.48.787.051 1.2.805 1.2.805.695 1.194 1.817.857 2.268.649.064-.507.27-.857.49-1.052-1.728-.182-3.545-.857-3.545-3.87 0-.857.31-1.558.8-2.104-.078-.195-.349-1 .077-2.078 0 0 .657-.208 2.14.805a7.5 7.5 0 0 1 1.946-.26c.657 0 1.328.092 1.946.26 1.483-1.013 2.14-.805 2.14-.805.426 1.078.155 1.883.078 2.078.502.546.799 1.247.799 2.104 0 3.013-1.818 3.675-3.558 3.87.284.247.528.714.528 1.454 0 1.052-.012 1.896-.012 2.156 0 .208.142.455.528.377a7.84 7.84 0 0 0 5.324-7.441c.013-4.338-3.48-7.844-7.773-7.844" clip-rule="evenodd"/>
+  </symbol>
+  <symbol id="social-icon" viewBox="0 0 20 20">
+    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M12.5 6.667a4.167 4.167 0 1 0-8.334 0 4.167 4.167 0 0 0 8.334 0"/>
+    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M2.5 16.667a5.833 5.833 0 0 1 8.75-5.053m3.837.474.513 1.035c.07.144.257.282.414.309l.93.155c.596.1.736.536.307.965l-.723.73a.64.64 0 0 0-.152.531l.207.903c.164.715-.213.991-.84.618l-.872-.52a.63.63 0 0 0-.577 0l-.872.52c-.624.373-1.003.094-.84-.618l.207-.903a.64.64 0 0 0-.152-.532l-.723-.729c-.426-.43-.289-.864.306-.964l.93-.156a.64.64 0 0 0 .412-.31l.513-1.034c.28-.562.735-.562 1.012 0"/>
+  </symbol>
+  <symbol id="x-icon" viewBox="0 0 19 19">
+    <path fill="#08060d" fill-rule="evenodd" d="M1.893 1.98c.052.072 1.245 1.769 2.653 3.77l2.892 4.114c.183.261.333.48.333.486s-.068.089-.152.183l-.522.593-.765.867-3.597 4.087c-.375.426-.734.834-.798.905a1 1 0 0 0-.118.148c0 .01.236.017.664.017h.663l.729-.83c.4-.457.796-.906.879-.999a692 692 0 0 0 1.794-2.038c.034-.037.301-.34.594-.675l.551-.624.345-.392a7 7 0 0 1 .34-.374c.006 0 .93 1.306 2.052 2.903l2.084 2.965.045.063h2.275c1.87 0 2.273-.003 2.266-.021-.008-.02-1.098-1.572-3.894-5.547-2.013-2.862-2.28-3.246-2.273-3.266.008-.019.282-.332 2.085-2.38l2-2.274 1.567-1.782c.022-.028-.016-.03-.65-.03h-.674l-.3.342a871 871 0 0 1-1.782 2.025c-.067.075-.405.458-.75.852a100 100 0 0 1-.803.91c-.148.172-.299.344-.99 1.127-.304.343-.32.358-.345.327-.015-.019-.904-1.282-1.976-2.808L6.365 1.85H1.8zm1.782.91 8.078 11.294c.772 1.08 1.413 1.973 1.425 1.984.016.017.241.02 1.05.017l1.03-.004-2.694-3.766L7.796 5.75 5.722 2.852l-1.039-.004-1.039-.004z" clip-rule="evenodd"/>
+  </symbol>
+</svg>
+</file>
+
+<file path="frontend/src/api/api.js">
+import axios from "axios";
+
+const api = axios.create({
+    baseURL: "http://localhost:7000"
+});
+
+export const getServices = () => api.get("/services");
+export const getDependencies = () => api.get("/dependencies");
+
+export const getTraces = () => api.get("/traces");
+export const getTraceDetails = (traceId) => api.get(`/traces/${traceId}`);
+
+export const getLogs = () => api.get("/logs");
+export const getLogsByTraceId = (traceId) => api.get(`/logs/${traceId}`);
+
+export function deleteTrace(traceId) {
+    return api.delete(`/traces/${traceId}`);
+}
+
+export const detectIncident = () => api.post("/incidents/detect");
+export const getIncidents = () => api.get("/incidents");
+export const getIncidentDetails = (id) => api.get(`/incidents/${id}`);
+export const analyzeIncident = (id) => api.post(`/incidents/${id}/analyze`);
+
+export const setPaymentMode = (mode) => api.post("/demo/payment-mode", { mode });
+
+export const setDemoServiceMode = (serviceName, mode) => {
+    return api.post("/demo/service-mode", {
+        serviceName,
+        mode
+    });
+};
+
+export const resetDemoModes = () => api.post("/demo/reset-modes");
+
+export const runDemoOrder = () => {
+    return api.post("/demo/order", {
+        userId: 1,
+        productId: 101,
+        amount: 999
+    });
+};
+
+export default api;
+</file>
+
+<file path="frontend/src/assets/react.svg">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true" role="img" class="iconify iconify--logos" width="35.93" height="32" preserveAspectRatio="xMidYMid meet" viewBox="0 0 256 228"><path fill="#00D8FF" d="M210.483 73.824a171.49 171.49 0 0 0-8.24-2.597c.465-1.9.893-3.777 1.273-5.621c6.238-30.281 2.16-54.676-11.769-62.708c-13.355-7.7-35.196.329-57.254 19.526a171.23 171.23 0 0 0-6.375 5.848a155.866 155.866 0 0 0-4.241-3.917C100.759 3.829 77.587-4.822 63.673 3.233C50.33 10.957 46.379 33.89 51.995 62.588a170.974 170.974 0 0 0 1.892 8.48c-3.28.932-6.445 1.924-9.474 2.98C17.309 83.498 0 98.307 0 113.668c0 15.865 18.582 31.778 46.812 41.427a145.52 145.52 0 0 0 6.921 2.165a167.467 167.467 0 0 0-2.01 9.138c-5.354 28.2-1.173 50.591 12.134 58.266c13.744 7.926 36.812-.22 59.273-19.855a145.567 145.567 0 0 0 5.342-4.923a168.064 168.064 0 0 0 6.92 6.314c21.758 18.722 43.246 26.282 56.54 18.586c13.731-7.949 18.194-32.003 12.4-61.268a145.016 145.016 0 0 0-1.535-6.842c1.62-.48 3.21-.974 4.76-1.488c29.348-9.723 48.443-25.443 48.443-41.52c0-15.417-17.868-30.326-45.517-39.844Zm-6.365 70.984c-1.4.463-2.836.91-4.3 1.345c-3.24-10.257-7.612-21.163-12.963-32.432c5.106-11 9.31-21.767 12.459-31.957c2.619.758 5.16 1.557 7.61 2.4c23.69 8.156 38.14 20.213 38.14 29.504c0 9.896-15.606 22.743-40.946 31.14Zm-10.514 20.834c2.562 12.94 2.927 24.64 1.23 33.787c-1.524 8.219-4.59 13.698-8.382 15.893c-8.067 4.67-25.32-1.4-43.927-17.412a156.726 156.726 0 0 1-6.437-5.87c7.214-7.889 14.423-17.06 21.459-27.246c12.376-1.098 24.068-2.894 34.671-5.345a134.17 134.17 0 0 1 1.386 6.193ZM87.276 214.515c-7.882 2.783-14.16 2.863-17.955.675c-8.075-4.657-11.432-22.636-6.853-46.752a156.923 156.923 0 0 1 1.869-8.499c10.486 2.32 22.093 3.988 34.498 4.994c7.084 9.967 14.501 19.128 21.976 27.15a134.668 134.668 0 0 1-4.877 4.492c-9.933 8.682-19.886 14.842-28.658 17.94ZM50.35 144.747c-12.483-4.267-22.792-9.812-29.858-15.863c-6.35-5.437-9.555-10.836-9.555-15.216c0-9.322 13.897-21.212 37.076-29.293c2.813-.98 5.757-1.905 8.812-2.773c3.204 10.42 7.406 21.315 12.477 32.332c-5.137 11.18-9.399 22.249-12.634 32.792a134.718 134.718 0 0 1-6.318-1.979Zm12.378-84.26c-4.811-24.587-1.616-43.134 6.425-47.789c8.564-4.958 27.502 2.111 47.463 19.835a144.318 144.318 0 0 1 3.841 3.545c-7.438 7.987-14.787 17.08-21.808 26.988c-12.04 1.116-23.565 2.908-34.161 5.309a160.342 160.342 0 0 1-1.76-7.887Zm110.427 27.268a347.8 347.8 0 0 0-7.785-12.803c8.168 1.033 15.994 2.404 23.343 4.08c-2.206 7.072-4.956 14.465-8.193 22.045a381.151 381.151 0 0 0-7.365-13.322Zm-45.032-43.861c5.044 5.465 10.096 11.566 15.065 18.186a322.04 322.04 0 0 0-30.257-.006c4.974-6.559 10.069-12.652 15.192-18.18ZM82.802 87.83a323.167 323.167 0 0 0-7.227 13.238c-3.184-7.553-5.909-14.98-8.134-22.152c7.304-1.634 15.093-2.97 23.209-3.984a321.524 321.524 0 0 0-7.848 12.897Zm8.081 65.352c-8.385-.936-16.291-2.203-23.593-3.793c2.26-7.3 5.045-14.885 8.298-22.6a321.187 321.187 0 0 0 7.257 13.246c2.594 4.48 5.28 8.868 8.038 13.147Zm37.542 31.03c-5.184-5.592-10.354-11.779-15.403-18.433c4.902.192 9.899.29 14.978.29c5.218 0 10.376-.117 15.453-.343c-4.985 6.774-10.018 12.97-15.028 18.486Zm52.198-57.817c3.422 7.8 6.306 15.345 8.596 22.52c-7.422 1.694-15.436 3.058-23.88 4.071a382.417 382.417 0 0 0 7.859-13.026a347.403 347.403 0 0 0 7.425-13.565Zm-16.898 8.101a358.557 358.557 0 0 1-12.281 19.815a329.4 329.4 0 0 1-23.444.823c-7.967 0-15.716-.248-23.178-.732a310.202 310.202 0 0 1-12.513-19.846h.001a307.41 307.41 0 0 1-10.923-20.627a310.278 310.278 0 0 1 10.89-20.637l-.001.001a307.318 307.318 0 0 1 12.413-19.761c7.613-.576 15.42-.876 23.31-.876H128c7.926 0 15.743.303 23.354.883a329.357 329.357 0 0 1 12.335 19.695a358.489 358.489 0 0 1 11.036 20.54a329.472 329.472 0 0 1-11 20.722Zm22.56-122.124c8.572 4.944 11.906 24.881 6.52 51.026c-.344 1.668-.73 3.367-1.15 5.09c-10.622-2.452-22.155-4.275-34.23-5.408c-7.034-10.017-14.323-19.124-21.64-27.008a160.789 160.789 0 0 1 5.888-5.4c18.9-16.447 36.564-22.941 44.612-18.3ZM128 90.808c12.625 0 22.86 10.235 22.86 22.86s-10.235 22.86-22.86 22.86s-22.86-10.235-22.86-22.86s10.235-22.86 22.86-22.86Z"></path></svg>
+</file>
+
+<file path="frontend/src/assets/vite.svg">
+<svg xmlns="http://www.w3.org/2000/svg" width="77" height="47" fill="none" aria-labelledby="vite-logo-title" viewBox="0 0 77 47"><title id="vite-logo-title">Vite</title><style>.parenthesis{fill:#000}@media (prefers-color-scheme:dark){.parenthesis{fill:#fff}}</style><path fill="#9135ff" d="M40.151 45.71c-.663.844-2.02.374-2.02-.699V34.708a2.26 2.26 0 0 0-2.262-2.262H24.493c-.92 0-1.457-1.04-.92-1.788l7.479-10.471c1.07-1.498 0-3.578-1.842-3.578H15.443c-.92 0-1.456-1.04-.92-1.788l9.696-13.576c.213-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.472c-1.07 1.497 0 3.578 1.842 3.578h11.376c.944 0 1.474 1.087.89 1.83L40.153 45.712z"/><mask id="a" width="48" height="47" x="14" y="0" maskUnits="userSpaceOnUse" style="mask-type:alpha"><path fill="#000" d="M40.047 45.71c-.663.843-2.02.374-2.02-.699V34.708a2.26 2.26 0 0 0-2.262-2.262H24.389c-.92 0-1.457-1.04-.92-1.788l7.479-10.472c1.07-1.497 0-3.578-1.842-3.578H15.34c-.92 0-1.456-1.04-.92-1.788l9.696-13.575c.213-.297.556-.474.92-.474H53.93c.92 0 1.456 1.04.92 1.788L47.37 13.03c-1.07 1.498 0 3.578 1.842 3.578h11.376c.944 0 1.474 1.088.89 1.831L40.049 45.712z"/></mask><g mask="url(#a)"><g filter="url(#b)"><ellipse cx="5.508" cy="14.704" fill="#eee6ff" rx="5.508" ry="14.704" transform="rotate(269.814 20.96 11.29)scale(-1 1)"/></g><g filter="url(#c)"><ellipse cx="10.399" cy="29.851" fill="#eee6ff" rx="10.399" ry="29.851" transform="rotate(89.814 -16.902 -8.275)scale(1 -1)"/></g><g filter="url(#d)"><ellipse cx="5.508" cy="30.487" fill="#8900ff" rx="5.508" ry="30.487" transform="rotate(89.814 -19.197 -7.127)scale(1 -1)"/></g><g filter="url(#e)"><ellipse cx="5.508" cy="30.599" fill="#8900ff" rx="5.508" ry="30.599" transform="rotate(89.814 -25.928 4.177)scale(1 -1)"/></g><g filter="url(#f)"><ellipse cx="5.508" cy="30.599" fill="#8900ff" rx="5.508" ry="30.599" transform="rotate(89.814 -25.738 5.52)scale(1 -1)"/></g><g filter="url(#g)"><ellipse cx="14.072" cy="22.078" fill="#eee6ff" rx="14.072" ry="22.078" transform="rotate(93.35 31.245 55.578)scale(-1 1)"/></g><g filter="url(#h)"><ellipse cx="3.47" cy="21.501" fill="#8900ff" rx="3.47" ry="21.501" transform="rotate(89.009 35.419 55.202)scale(-1 1)"/></g><g filter="url(#i)"><ellipse cx="3.47" cy="21.501" fill="#8900ff" rx="3.47" ry="21.501" transform="rotate(89.009 35.419 55.202)scale(-1 1)"/></g><g filter="url(#j)"><ellipse cx="14.592" cy="9.743" fill="#8900ff" rx="4.407" ry="29.108" transform="rotate(39.51 14.592 9.743)"/></g><g filter="url(#k)"><ellipse cx="61.728" cy="-5.321" fill="#8900ff" rx="4.407" ry="29.108" transform="rotate(37.892 61.728 -5.32)"/></g><g filter="url(#l)"><ellipse cx="55.618" cy="7.104" fill="#00c2ff" rx="5.971" ry="9.665" transform="rotate(37.892 55.618 7.104)"/></g><g filter="url(#m)"><ellipse cx="12.326" cy="39.103" fill="#8900ff" rx="4.407" ry="29.108" transform="rotate(37.892 12.326 39.103)"/></g><g filter="url(#n)"><ellipse cx="12.326" cy="39.103" fill="#8900ff" rx="4.407" ry="29.108" transform="rotate(37.892 12.326 39.103)"/></g><g filter="url(#o)"><ellipse cx="49.857" cy="30.678" fill="#8900ff" rx="4.407" ry="29.108" transform="rotate(37.892 49.857 30.678)"/></g><g filter="url(#p)"><ellipse cx="52.623" cy="33.171" fill="#00c2ff" rx="5.971" ry="15.297" transform="rotate(37.892 52.623 33.17)"/></g></g><path d="M6.919 0c-9.198 13.166-9.252 33.575 0 46.789h6.215c-9.25-13.214-9.196-33.623 0-46.789zm62.424 0h-6.215c9.198 13.166 9.252 33.575 0 46.789h6.215c9.25-13.214 9.196-33.623 0-46.789" class="parenthesis"/><defs><filter id="b" width="60.045" height="41.654" x="-5.564" y="16.92" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="7.659"/></filter><filter id="c" width="90.34" height="51.437" x="-40.407" y="-6.762" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="7.659"/></filter><filter id="d" width="79.355" height="29.4" x="-35.435" y="2.801" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="e" width="79.579" height="29.4" x="-30.84" y="20.8" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="f" width="79.579" height="29.4" x="-29.307" y="21.949" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="g" width="74.749" height="58.852" x="29.961" y="-17.13" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="7.659"/></filter><filter id="h" width="61.377" height="25.362" x="37.754" y="3.055" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="i" width="61.377" height="25.362" x="37.754" y="3.055" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="j" width="56.045" height="63.649" x="-13.43" y="-22.082" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="k" width="54.814" height="64.646" x="34.321" y="-37.644" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="l" width="33.541" height="35.313" x="38.847" y="-10.552" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="m" width="54.814" height="64.646" x="-15.081" y="6.78" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="n" width="54.814" height="64.646" x="-15.081" y="6.78" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="o" width="54.814" height="64.646" x="22.45" y="-1.645" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="p" width="39.409" height="43.623" x="32.919" y="11.36" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter></defs></svg>
+</file>
+
+<file path="frontend/src/components/DemoControls.jsx">
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+    detectIncident,
+    resetDemoModes,
+    runDemoOrder,
+    setDemoServiceMode
+} from "../api/api";
+
+const scenarios = {
+    normal: {
+        label: "Success flow",
+        description: "All services normal. Order should complete successfully.",
+        serviceName: null,
+        mode: "normal",
+        expectedRoot: "No root cause expected"
+    },
+    auth_config_error: {
+        label: "Auth config error",
+        description: "auth-service fails before order-service is called.",
+        serviceName: "auth-service",
+        mode: "config_error",
+        expectedRoot: "auth-service"
+    },
+    order_config_error: {
+        label: "Order config error",
+        description: "order-service fails before calling payment/inventory.",
+        serviceName: "order-service",
+        mode: "config_error",
+        expectedRoot: "order-service"
+    },
+    payment_config_error: {
+        label: "Payment config error",
+        description: "payment-service fails, order-service and api-gateway are affected.",
+        serviceName: "payment-service",
+        mode: "config_error",
+        expectedRoot: "payment-service"
+    },
+    inventory_config_error: {
+        label: "Inventory config error",
+        description: "inventory-service fails, order-service and api-gateway are affected.",
+        serviceName: "inventory-service",
+        mode: "config_error",
+        expectedRoot: "inventory-service"
+    },
+    payment_slow: {
+        label: "Payment slow response",
+        description: "payment-service responds slowly. Useful for upcoming latency RCA.",
+        serviceName: "payment-service",
+        mode: "slow",
+        expectedRoot: "Latency case"
+    },
+    auth_fail: {
+        label: "Auth generic failure",
+        description: "auth-service returns generic internal failure.",
+        serviceName: "auth-service",
+        mode: "fail",
+        expectedRoot: "auth-service"
+    },
+    order_fail: {
+        label: "Order generic failure",
+        description: "order-service returns generic internal failure.",
+        serviceName: "order-service",
+        mode: "fail",
+        expectedRoot: "order-service"
+    },
+    payment_fail: {
+        label: "Payment generic failure",
+        description: "payment-service returns generic internal failure.",
+        serviceName: "payment-service",
+        mode: "fail",
+        expectedRoot: "payment-service"
+    },
+    inventory_fail: {
+        label: "Inventory generic failure",
+        description: "inventory-service returns generic internal failure.",
+        serviceName: "inventory-service",
+        mode: "fail",
+        expectedRoot: "inventory-service"
+    }
+};
+
+function DemoControls({ onDone }) {
+    const [selectedScenario, setSelectedScenario] = useState("normal");
+    const [appliedScenario, setAppliedScenario] = useState("normal");
+
+    const [loading, setLoading] = useState(false);
+    const [message, setMessage] = useState("");
+    const [error, setError] = useState("");
+    const [lastTraceId, setLastTraceId] = useState("");
+    const [lastIncidentId, setLastIncidentId] = useState(null);
+    const [lastResponse, setLastResponse] = useState(null);
+
+    function getErrorMessage(err) {
+        if (typeof err.response?.data?.error === "string") {
+            return err.response.data.error;
+        }
+
+        if (err.response?.data) {
+            return JSON.stringify(err.response.data, null, 2);
+        }
+
+        return err.message || "Something went wrong";
+    }
+
+    async function applyScenario() {
+        try {
+            setLoading(true);
+            setMessage("");
+            setError("");
+            setLastResponse(null);
+            setLastTraceId("");
+            setLastIncidentId(null);
+
+            const scenario = scenarios[selectedScenario];
+
+            const resetRes = await resetDemoModes();
+
+            if (scenario.serviceName) {
+                const modeRes = await setDemoServiceMode(scenario.serviceName, scenario.mode);
+
+                setLastResponse({
+                    reset: resetRes.data,
+                    modeUpdate: modeRes.data
+                });
+            } else {
+                setLastResponse({
+                    reset: resetRes.data
+                });
+            }
+
+            setAppliedScenario(selectedScenario);
+
+            setMessage(`Scenario applied: ${scenario.label}`);
+            onDone?.();
+        } catch (err) {
+            console.log(err);
+            setError(getErrorMessage(err));
+
+            if (err.response?.data) {
+                setLastResponse(err.response.data);
+            }
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    async function resetAll() {
+        try {
+            setLoading(true);
+            setMessage("");
+            setError("");
+            setLastResponse(null);
+            setLastTraceId("");
+            setLastIncidentId(null);
+
+            const res = await resetDemoModes();
+
+            setSelectedScenario("normal");
+            setAppliedScenario("normal");
+            setLastResponse(res.data);
+
+            setMessage("All demo services reset to normal mode");
+            onDone?.();
+        } catch (err) {
+            console.log(err);
+            setError(getErrorMessage(err));
+
+            if (err.response?.data) {
+                setLastResponse(err.response.data);
+            }
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    async function handleRunOrder() {
+        try {
+            setLoading(true);
+            setMessage("");
+            setError("");
+            setLastResponse(null);
+            setLastTraceId("");
+
+            const res = await runDemoOrder();
+
+            setLastResponse(res.data);
+
+            if (res.data.traceId) {
+                setLastTraceId(res.data.traceId);
+            }
+
+            setMessage("Demo order completed successfully");
+            onDone?.();
+        } catch (err) {
+            console.log(err);
+
+            setError(getErrorMessage(err));
+
+            if (err.response?.data) {
+                setLastResponse(err.response.data);
+
+                if (err.response.data.traceId) {
+                    setLastTraceId(err.response.data.traceId);
+                }
+            }
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    async function handleDetectIncident() {
+        try {
+            setLoading(true);
+            setMessage("");
+            setError("");
+            setLastResponse(null);
+
+            const res = await detectIncident();
+
+            setLastResponse(res.data);
+
+            if (res.data.incident?.id) {
+                setLastIncidentId(res.data.incident.id);
+            }
+
+            setMessage(res.data.message || "Incident detection completed");
+            onDone?.();
+        } catch (err) {
+            console.log(err);
+            setError(getErrorMessage(err));
+
+            if (err.response?.data) {
+                setLastResponse(err.response.data);
+            }
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    const scenario = scenarios[selectedScenario];
+    const activeScenario = scenarios[appliedScenario];
+
+    return (
+        <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 space-y-5">
+            <div>
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+                    Demo Control Panel
+                </h2>
+
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    Simulate different root causes across demo microservices and verify TracePilot RCA.
+                </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                        Failure Scenario
+                    </label>
+
+                    <select
+                        value={selectedScenario}
+                        onChange={(e) => setSelectedScenario(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-white"
+                    >
+                        <option value="normal">Success flow</option>
+
+                        <option value="auth_config_error">auth-service config_error</option>
+                        <option value="order_config_error">order-service config_error</option>
+                        <option value="payment_config_error">payment-service config_error</option>
+                        <option value="inventory_config_error">inventory-service config_error</option>
+
+                        <option value="payment_slow">payment-service slow</option>
+
+                        <option value="auth_fail">auth-service fail</option>
+                        <option value="order_fail">order-service fail</option>
+                        <option value="payment_fail">payment-service fail</option>
+                        <option value="inventory_fail">inventory-service fail</option>
+                    </select>
+
+                    <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                        {scenario.description}
+                    </p>
+                </div>
+
+                <div className="rounded-lg bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 p-4">
+                    <p className="text-sm font-medium text-gray-900 dark:text-white">
+                        Active Scenario
+                    </p>
+
+                    <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+                        {activeScenario.label}
+                    </p>
+
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        Expected root: {activeScenario.expectedRoot}
+                    </p>
+                </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+                <button
+                    onClick={applyScenario}
+                    disabled={loading}
+                    className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-60"
+                >
+                    Apply Scenario
+                </button>
+
+                <button
+                    onClick={resetAll}
+                    disabled={loading}
+                    className="px-4 py-2 rounded-lg bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200 text-sm hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-60"
+                >
+                    Reset All Normal
+                </button>
+
+                <button
+                    onClick={handleRunOrder}
+                    disabled={loading}
+                    className="px-4 py-2 rounded-lg bg-green-600 text-white text-sm hover:bg-green-700 disabled:opacity-60"
+                >
+                    Run Demo Order
+                </button>
+
+                <button
+                    onClick={handleDetectIncident}
+                    disabled={loading}
+                    className="px-4 py-2 rounded-lg bg-orange-600 text-white text-sm hover:bg-orange-700 disabled:opacity-60"
+                >
+                    Detect Latest Incident
+                </button>
+            </div>
+
+            {loading && (
+                <div className="p-3 rounded-lg bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 text-sm">
+                    Running demo action...
+                </div>
+            )}
+
+            {message && (
+                <div className="p-3 rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 text-sm">
+                    {message}
+                </div>
+            )}
+
+            {error && (
+                <div className="p-3 rounded-lg bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300 text-sm whitespace-pre-wrap">
+                    {error}
+                </div>
+            )}
+
+            {(lastTraceId || lastIncidentId) && (
+                <div className="flex flex-wrap gap-3">
+                    {lastTraceId && (
+                        <Link
+                            to={`/traces/${lastTraceId}`}
+                            className="px-4 py-2 rounded-lg bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200 text-sm hover:bg-gray-200 dark:hover:bg-gray-700"
+                        >
+                            Open Latest Trace
+                        </Link>
+                    )}
+
+                    {lastIncidentId && (
+                        <Link
+                            to={`/incidents/${lastIncidentId}`}
+                            className="px-4 py-2 rounded-lg bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200 text-sm hover:bg-gray-200 dark:hover:bg-gray-700"
+                        >
+                            Open Latest Incident
+                        </Link>
+                    )}
+                </div>
+            )}
+
+            {lastResponse && (
+                <div className="rounded-lg bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 p-4">
+                    <p className="text-sm font-medium text-gray-900 dark:text-white mb-2">
+                        Last Response
+                    </p>
+
+                    <pre className="text-xs text-gray-700 dark:text-gray-300 overflow-x-auto whitespace-pre-wrap">
+                        {JSON.stringify(lastResponse, null, 2)}
+                    </pre>
+                </div>
+            )}
+
+            <div className="rounded-lg bg-gray-50 dark:bg-gray-950 border border-gray-200 dark:border-gray-800 p-4">
+                <p className="text-sm font-medium text-gray-900 dark:text-white">
+                    Recommended Flow
+                </p>
+
+                <div className="mt-3 text-sm text-gray-600 dark:text-gray-300 space-y-1">
+                    <p>1. Choose one failure scenario.</p>
+                    <p>2. Click Apply Scenario.</p>
+                    <p>3. Click Run Demo Order.</p>
+                    <p>4. For failure scenarios, click Detect Latest Incident.</p>
+                    <p>5. Open incident and run C++ RCA.</p>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export default DemoControls;
+</file>
+
+<file path="frontend/src/components/Sidebar.jsx">
+import { NavLink } from "react-router-dom";
+
+const links = [
+    { path: "/", label: "Dashboard" },
+    { path: "/incidents", label: "Incidents" },
+    { path: "/traces", label: "Traces" },
+    { path: "/logs", label: "Logs" },
+    { path: "/services", label: "Services" }
+];
+
+function Sidebar() {
+    return (
+        <aside className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/80 px-4 py-4 backdrop-blur-xl transition-colors duration-300 dark:border-slate-800 dark:bg-slate-950/80 lg:fixed lg:left-0 lg:h-screen lg:w-64 lg:border-b-0 lg:border-r lg:px-5 lg:py-6">
+            <div className="mb-4 flex items-center gap-3 lg:mb-8">
+                <div className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-indigo-500 to-cyan-400 font-black text-white shadow-lg shadow-indigo-500/25">
+                    T
+                </div>
+
+                <div>
+                    <h2 className="text-lg font-black tracking-tight">TracePilot</h2>
+                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Dev RCA Platform
+                    </p>
+                </div>
+            </div>
+
+            <nav className="flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible">
+                {links.map((link) => (
+                    <NavLink
+                        key={link.path}
+                        to={link.path}
+                        className={({ isActive }) =>
+                            `whitespace-nowrap rounded-2xl px-4 py-3 text-sm font-semibold transition-all duration-200 ${
+                                isActive
+                                    ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"
+                                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-white"
+                            }`
+                        }
+                    >
+                        {link.label}
+                    </NavLink>
+                ))}
+            </nav>
+        </aside>
+    );
+}
+
+export default Sidebar;
+</file>
+
+<file path="frontend/src/components/StatCard.jsx">
+function StatCard({ title, value, label }) {
+    return (
+        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl dark:border-slate-800 dark:bg-slate-900/70">
+            <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
+                {title}
+            </p>
+
+            <h2 className="mt-3 text-4xl font-black tracking-tight">
+                {value}
+            </h2>
+
+            <span className="mt-2 block text-sm font-semibold text-cyan-500">
+                {label}
+            </span>
+        </div>
+    );
+}
+
+export default StatCard;
+</file>
+
+<file path="frontend/src/components/ThemeToggle.jsx">
+function ThemeToggle({ theme, setTheme }) {
+    return (
+        <button
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            className="w-fit rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+        >
+            {theme === "dark" ? "☀️ Light Mode" : "🌙 Dark Mode"}
+        </button>
+    );
+}
+
+export default ThemeToggle;
+</file>
+
+<file path="frontend/src/components/Topbar.jsx">
+import ThemeToggle from "./ThemeToggle";
+
+function Topbar({ theme, setTheme }) {
+    return (
+        <header className="border-b border-slate-200/70 bg-slate-50/80 px-4 py-4 backdrop-blur-xl transition-colors duration-300 dark:border-slate-800 dark:bg-[#070b14]/80 sm:px-6 lg:px-8">
+            <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+                <div>
+                    <p className="text-xs font-bold uppercase tracking-[0.25em] text-cyan-500">
+                        TracePilot Command Center
+                    </p>
+                    <h1 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">
+                        Microservice Incident Dashboard
+                    </h1>
+                </div>
+
+                <ThemeToggle theme={theme} setTheme={setTheme} />
+            </div>
+        </header>
+    );
+}
+
+export default Topbar;
+</file>
+
+<file path="frontend/src/components/TraceCard.jsx">
+import { Link } from "react-router-dom";
+
+function TraceCard({ trace }) {
+    return (
+        <Link
+            to={`/traces/${trace.trace_id}`}
+            className="block rounded-3xl border border-slate-200 bg-white p-4 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl dark:border-slate-800 dark:bg-slate-900/70"
+        >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                    <p className="break-all font-mono text-sm text-slate-700 dark:text-slate-200">
+                        {trace.trace_id}
+                    </p>
+
+                    <div className="mt-2 flex flex-wrap gap-2">
+                        <span className="rounded-full bg-indigo-500/10 px-3 py-1 text-xs font-bold text-indigo-500">
+                            {trace.span_count} spans
+                        </span>
+
+                        <span className="rounded-full bg-cyan-500/10 px-3 py-1 text-xs font-bold text-cyan-500">
+                            {trace.total_latency_ms} ms
+                        </span>
+                    </div>
+                </div>
+
+                <div className="text-sm font-bold text-cyan-500">
+                    View trace →
+                </div>
+            </div>
+        </Link>
+    );
+}
+
+export default TraceCard;
+</file>
+
+<file path="frontend/src/pages/Dashboard.jsx">
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import api from "../api/api";
+import StatCard from "../components/StatCard";
+import TraceCard from "../components/TraceCard";
+import DemoControls from "../components/DemoControls";
+
+function Dashboard() {
+    const [services, setServices] = useState([]);
+    const [traces, setTraces] = useState([]);
+    const [incidents, setIncidents] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [lastUpdated, setLastUpdated] = useState(new Date());
+
+    const healthyServices = services.length;
+
+    const openIncidents = incidents.filter(
+        i => i.status === "open"
+    ).length;
+
+    const totalLatency =
+        traces.reduce(
+            (sum, t) => sum + (t.total_latency_ms || 0),
+            0
+        );
+
+    const averageLatency =
+        traces.length === 0
+            ? 0
+            : Math.round(totalLatency / traces.length);
+
+    const errorRate =
+        traces.length === 0
+            ? 0
+            : Math.round((openIncidents / traces.length) * 100);
+
+    async function loadDashboard() {
+        try {
+            await api.post("/incidents/detect");
+
+            const serviceRes = await api.get("/services");
+            const traceRes = await api.get("/traces");
+            const incidentRes = await api.get("/incidents");
+
+            setServices(Array.isArray(serviceRes.data)
+                ? serviceRes.data
+                : (serviceRes.data.services || [])
+            );
+            setTraces(Array.isArray(traceRes.data)
+                ? traceRes.data
+                : (traceRes.data.traces || [])
+            );
+            setIncidents(Array.isArray(incidentRes.data)
+                ? incidentRes.data
+                : (incidentRes.data.incidents || [])
+            );
+            setLastUpdated(new Date());
+        } catch (err) {
+            console.log(err.message);
+        } finally {
+            setTimeout(() => setLoading(false), 450);
+        }
+    }
+
+    useEffect(() => {
+        loadDashboard();
+
+        const interval = setInterval(() => {
+            loadDashboard();
+        }, 10000);
+
+        return () => clearInterval(interval);
+    }, []);
+
+    if (loading) {
+        return (
+            <div className="animate-pulse space-y-5">
+                <div className="h-64 rounded-[2rem] bg-slate-200 dark:bg-slate-900"></div>
+                <div className="grid gap-4 md:grid-cols-3">
+                    <div className="h-32 rounded-3xl bg-slate-200 dark:bg-slate-900"></div>
+                    <div className="h-32 rounded-3xl bg-slate-200 dark:bg-slate-900"></div>
+                    <div className="h-32 rounded-3xl bg-slate-200 dark:bg-slate-900"></div>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-6">
+            <section className="relative overflow-hidden rounded-[2rem] border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/70 sm:p-8">
+                <div className="absolute -right-20 -top-20 h-56 w-56 rounded-full bg-cyan-500/20 blur-3xl"></div>
+                <div className="absolute -bottom-24 -left-20 h-64 w-64 rounded-full bg-indigo-500/20 blur-3xl"></div>
+
+                <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+                    <div>
+                        <p className="text-xs font-black uppercase tracking-[0.25em] text-cyan-500">
+                            Live System Overview
+                        </p>
+
+                        <h2 className="mt-4 max-w-3xl text-4xl font-black tracking-tight sm:text-5xl">
+                            Debug backend failures through traces, logs and incidents.
+                        </h2>
+
+                        <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-600 dark:text-slate-400 sm:text-base">
+                            TracePilot tracks request journeys across microservices and turns failed traces into actionable incidents.
+                        </p>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-2">
+
+                        <div className="w-fit rounded-full bg-emerald-500/10 px-4 py-2 text-sm font-black text-emerald-500">
+                            ● System Online
+                        </div>
+
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                            Last Updated: {lastUpdated.toLocaleTimeString()}
+                        </p>
+
+                    </div>
+                </div>
+            </section>
+
+            <DemoControls onDone={loadDashboard} />
+
+            <section className="grid gap-4 md:grid-cols-3 xl:grid-cols-6">
+
+                <StatCard
+                    title="Services"
+                    value={healthyServices}
+                    label="Online"
+                />
+
+                <StatCard
+                    title="Traces"
+                    value={traces.length}
+                    label="Captured"
+                />
+
+                <StatCard
+                    title="Incidents"
+                    value={openIncidents}
+                    label="Open"
+                />
+
+                <StatCard
+                    title="Avg Latency"
+                    value={`${averageLatency} ms`}
+                    label="Response Time"
+                />
+
+                <StatCard
+                    title="Error Rate"
+                    value={`${errorRate}%`}
+                    label="Failure Ratio"
+                />
+
+                <StatCard
+                    title="RCA Engine"
+                    value="Ready"
+                    label="C++ Graph"
+                />
+
+            </section>
+
+            <section className="grid gap-5 lg:grid-cols-3">
+
+                <div className="rounded-[2rem] border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900/70">
+
+                    <h3 className="font-black text-lg">
+                        System Health
+                    </h3>
+
+                    <div className="mt-5 space-y-4">
+
+                        <div className="flex justify-between">
+                            <span>Services Online</span>
+                            <span className="font-bold text-green-500">
+                                {healthyServices}
+                            </span>
+                        </div>
+
+                        <div className="flex justify-between">
+                            <span>Open Incidents</span>
+                            <span className="font-bold text-red-500">
+                                {openIncidents}
+                            </span>
+                        </div>
+
+                        <div className="flex justify-between">
+                            <span>Average Latency</span>
+                            <span className="font-bold text-cyan-500">
+                                {averageLatency} ms
+                            </span>
+                        </div>
+
+                        <div className="flex justify-between">
+                            <span>Engine</span>
+                            <span className="font-bold text-emerald-500">
+                                Operational
+                            </span>
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+            <section className="grid gap-5 xl:grid-cols-2">
+                <div className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
+                    <div className="mb-5">
+                        <h3 className="text-xl font-black tracking-tight">Open Incidents</h3>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">
+                            Failed traces converted into debugging cases
+                        </p>
+                    </div>
+
+                    <div className="space-y-3">
+                        {incidents.length === 0 ? (
+                            <p className="rounded-2xl bg-slate-100 p-4 text-sm text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                No incidents detected.
+                            </p>
+                        ) : (
+                            incidents.slice(0, 4).map((incident) => (
+                                <Link
+                                    key={incident.id}
+                                    to={`/incidents/${incident.id}`}
+                                    className="block rounded-3xl border border-red-500/20 bg-red-50 p-4 transition-all duration-300 hover:-translate-y-1 hover:shadow-lg dark:bg-red-950/20"
+                                >
+                                    <h4 className="font-black text-red-600 dark:text-red-400">
+                                        {incident.title}
+                                    </h4>
+
+                                    <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                                        Root service: <b>{incident.suspected_root_service}</b>
+                                    </p>
+
+                                    <p className="mt-2 break-all font-mono text-xs text-slate-500">
+                                        {incident.trace_id}
+                                    </p>
+                                </Link>
+                            ))
+                        )}
+                    </div>
+                </div>
+
+                <div className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
+                    <div className="mb-5">
+                        <h3 className="text-xl font-black tracking-tight">Recent Traces</h3>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">
+                            Latest request journeys captured from MySQL
+                        </p>
+                    </div>
+
+                    <div className="space-y-3">
+                        {traces.slice(0, 4).map((trace) => (
+                            <TraceCard key={trace.trace_id} trace={trace} />
+                        ))}
+                    </div>
+                </div>
+            </section>
+        </div>
+    );
+}
+
+export default Dashboard;
+</file>
+
+<file path="frontend/src/pages/IncidentDetails.jsx">
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { analyzeIncident, getIncidentDetails } from "../api/api";
+
+function IncidentDetails() {
+    const { id } = useParams();
+
+    const [incident, setIncident] = useState(null);
+    const [rcaReport, setRcaReport] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [analyzing, setAnalyzing] = useState(false);
+    const [error, setError] = useState("");
+    const [message, setMessage] = useState("");
+
+    async function loadIncident() {
+        try {
+            setLoading(true);
+            setError("");
+
+            const res = await getIncidentDetails(id);
+
+            setIncident(res.data.incident || null);
+            setRcaReport(res.data.rcaReport || null);
+        } catch (err) {
+            console.log(err);
+            setError("Failed to load incident details");
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    async function handleAnalyze() {
+        try {
+            setAnalyzing(true);
+            setError("");
+            setMessage("");
+
+            const res = await analyzeIncident(id);
+
+            setMessage(res.data.message || "RCA analysis completed");
+
+            await loadIncident();
+        } catch (err) {
+            console.log(err);
+            setError(err.response?.data?.error || "Failed to run RCA analysis");
+        } finally {
+            setAnalyzing(false);
+        }
+    }
+
+    useEffect(() => {
+        loadIncident();
+    }, [id]);
+
+    function formatDate(value) {
+        if (!value) return "-";
+        return new Date(value).toLocaleString();
+    }
+
+    function parseList(value) {
+        if (!value) return [];
+
+        if (Array.isArray(value)) {
+            return value;
+        }
+
+        try {
+            return JSON.parse(value);
+        } catch {
+            return [];
+        }
+    }
+
+    function getSeverityClass(severity) {
+        if (severity === "critical") {
+            return "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300";
+        }
+
+        if (severity === "high") {
+            return "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300";
+        }
+
+        if (severity === "medium") {
+            return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-300";
+        }
+
+        return "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300";
+    }
+
+    function getStatusClass(status) {
+        if (status === "analyzed") {
+            return "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300";
+        }
+
+        if (status === "open") {
+            return "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300";
+        }
+
+        return "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300";
+    }
+
+    function getConfidenceClass(score) {
+        const value = Number(score || 0);
+
+        if (value >= 85) {
+            return "text-green-600 dark:text-green-300";
+        }
+
+        if (value >= 60) {
+            return "text-yellow-600 dark:text-yellow-300";
+        }
+
+        return "text-red-600 dark:text-red-300";
+    }
+
+    if (loading) {
+        return (
+            <div className="p-6">
+                <p className="text-gray-500 dark:text-gray-300">
+                    Loading incident details...
+                </p>
+            </div>
+        );
+    }
+
+    if (!incident) {
+        return (
+            <div className="p-6">
+                <p className="text-red-600 dark:text-red-300">
+                    Incident not found.
+                </p>
+            </div>
+        );
+    }
+
+    const affectedServices = parseList(rcaReport?.affected_services);
+    const evidence = parseList(rcaReport?.evidence);
+
+    return (
+        <div className="p-6 space-y-6">
+            <div className="flex items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+                        Incident Details
+                    </h1>
+
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Incident #{incident.id}
+                    </p>
+                </div>
+
+                <div className="flex items-center gap-3">
+                    <button
+                        onClick={loadIncident}
+                        className="px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+                    >
+                        Refresh
+                    </button>
+
+                    <button
+                        onClick={handleAnalyze}
+                        disabled={analyzing}
+                        className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-60"
+                    >
+                        {analyzing ? "Analyzing..." : "Run C++ RCA"}
+                    </button>
+                </div>
+            </div>
+
+            {message && (
+                <div className="p-4 rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
+                    {message}
+                </div>
+            )}
+
+            {error && (
+                <div className="p-4 rounded-lg bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                    {error}
+                </div>
+            )}
+
+            <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5">
+                <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+                    <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
+                                {incident.title}
+                            </h2>
+
+                            <span className={`text-xs px-2 py-1 rounded-full ${getSeverityClass(incident.severity)}`}>
+                                {incident.severity || "unknown"}
+                            </span>
+
+                            <span className={`text-xs px-2 py-1 rounded-full ${getStatusClass(incident.status)}`}>
+                                {incident.status || "open"}
+                            </span>
+                        </div>
+
+                        <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">
+                            {incident.description || "No description available."}
+                        </p>
+
+                        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400 break-all">
+                            Trace ID: {incident.trace_id || "-"}
+                        </p>
+                    </div>
+
+                    <div className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                        Created: {formatDate(incident.created_at)}
+                    </div>
+                </div>
+
+                {incident.trace_id && (
+                    <div className="mt-5">
+                        <Link
+                            to={`/traces/${incident.trace_id}`}
+                            className="inline-flex px-4 py-2 rounded-lg bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200 text-sm hover:bg-gray-200 dark:hover:bg-gray-700"
+                        >
+                            Open Related Trace
+                        </Link>
+                    </div>
+                )}
+            </div>
+
+            {!rcaReport ? (
+                <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5">
+                    <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+                        C++ Graph RCA Report
+                    </h2>
+
+                    <p className="mt-2 text-gray-500 dark:text-gray-400">
+                        No RCA report generated yet. Click Run C++ RCA to analyze the failed trace using dependency graph and logs.
+                    </p>
+                </div>
+            ) : (
+                <>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                            <p className="text-sm text-gray-500 dark:text-gray-400">
+                                Root Service
+                            </p>
+
+                            <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
+                                {rcaReport.root_service_name}
+                            </p>
+                        </div>
+
+                        <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                            <p className="text-sm text-gray-500 dark:text-gray-400">
+                                Confidence
+                            </p>
+
+                            <p className={`mt-2 text-2xl font-bold ${getConfidenceClass(rcaReport.confidence_score)}`}>
+                                {rcaReport.confidence_score}%
+                            </p>
+                        </div>
+
+                        <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                            <p className="text-sm text-gray-500 dark:text-gray-400">
+                                Affected Services
+                            </p>
+
+                            <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
+                                {affectedServices.length}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5">
+                        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+                            C++ Graph RCA Report
+                        </h2>
+
+                        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                            Generated by TracePilot RCA engine using failed spans, error logs, and reverse dependency graph BFS.
+                        </p>
+
+                        <div className="mt-6 space-y-6">
+                            <div>
+                                <h3 className="font-semibold text-gray-900 dark:text-white">
+                                    Root Cause
+                                </h3>
+
+                                <div className="mt-3 p-4 rounded-lg bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-300 border border-red-200 dark:border-red-900/40">
+                                    {rcaReport.root_service_name}
+                                </div>
+                            </div>
+
+                            <div>
+                                <h3 className="font-semibold text-gray-900 dark:text-white">
+                                    Affected Upstream Services
+                                </h3>
+
+                                {affectedServices.length === 0 ? (
+                                    <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+                                        No affected upstream services found.
+                                    </p>
+                                ) : (
+                                    <div className="mt-3 flex flex-wrap gap-2">
+                                        {affectedServices.map((service) => (
+                                            <span
+                                                key={service}
+                                                className="px-3 py-2 rounded-lg bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300 text-sm"
+                                            >
+                                                {service}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div>
+                                <h3 className="font-semibold text-gray-900 dark:text-white">
+                                    Evidence
+                                </h3>
+
+                                {evidence.length === 0 ? (
+                                    <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+                                        No evidence available.
+                                    </p>
+                                ) : (
+                                    <div className="mt-3 space-y-3">
+                                        {evidence.map((item, index) => (
+                                            <div
+                                                key={index}
+                                                className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-gray-700 dark:text-gray-300"
+                                            >
+                                                {item}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div>
+                                <h3 className="font-semibold text-gray-900 dark:text-white">
+                                    Suggested Fix
+                                </h3>
+
+                                <div className="mt-3 p-4 rounded-lg bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-300 border border-green-200 dark:border-green-900/40">
+                                    {rcaReport.suggested_fix || "No suggested fix available."}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </>
+            )}
+        </div>
+    );
+}
+
+export default IncidentDetails;
+</file>
+
+<file path="frontend/src/pages/Incidents.jsx">
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { detectIncident, getIncidents } from "../api/api";
+
+function Incidents() {
+    const [incidents, setIncidents] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [detecting, setDetecting] = useState(false);
+    const [error, setError] = useState("");
+    const [message, setMessage] = useState("");
+
+    async function loadIncidents() {
+        try {
+            setLoading(true);
+            setError("");
+
+            const res = await getIncidents();
+            setIncidents(res.data || []);
+        } catch (err) {
+            console.log(err);
+            setError("Failed to load incidents");
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    async function handleDetectIncident() {
+        try {
+            setDetecting(true);
+            setError("");
+            setMessage("");
+
+            const res = await detectIncident();
+
+            if (res.data.incident) {
+                setMessage(res.data.message || "Incident detected");
+            } else {
+                setMessage(res.data.message || "No failed spans found");
+            }
+
+            await loadIncidents();
+        } catch (err) {
+            console.log(err);
+            setError("Failed to detect incident");
+        } finally {
+            setDetecting(false);
+        }
+    }
+
+    useEffect(() => {
+        loadIncidents();
+    }, []);
+
+    function formatDate(value) {
+        if (!value) return "-";
+        return new Date(value).toLocaleString();
+    }
+
+    function getSeverityClass(severity) {
+        if (severity === "critical") {
+            return "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300";
+        }
+
+        if (severity === "high") {
+            return "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300";
+        }
+
+        if (severity === "medium") {
+            return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-300";
+        }
+
+        return "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300";
+    }
+
+    function getStatusClass(status) {
+        if (status === "analyzed") {
+            return "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300";
+        }
+
+        if (status === "open") {
+            return "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300";
+        }
+
+        return "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300";
+    }
+
+    if (loading) {
+        return (
+            <div className="p-6">
+                <p className="text-gray-500 dark:text-gray-300">
+                    Loading incidents...
+                </p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="p-6 space-y-6">
+            <div className="flex items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+                        Incidents
+                    </h1>
+
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Failed traces detected from runtime telemetry.
+                    </p>
+                </div>
+
+                <div className="flex items-center gap-3">
+                    <button
+                        onClick={loadIncidents}
+                        className="px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 text-sm hover:bg-gray-100 dark:hover:bg-gray-800"
+                    >
+                        Refresh
+                    </button>
+
+                    <button
+                        onClick={handleDetectIncident}
+                        disabled={detecting}
+                        className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-60"
+                    >
+                        {detecting ? "Detecting..." : "Detect Latest Incident"}
+                    </button>
+                </div>
+            </div>
+
+            {message && (
+                <div className="p-4 rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
+                    {message}
+                </div>
+            )}
+
+            {error && (
+                <div className="p-4 rounded-lg bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                    {error}
+                </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Total Incidents
+                    </p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                        {incidents.length}
+                    </p>
+                </div>
+
+                <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Open
+                    </p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                        {incidents.filter((incident) => incident.status === "open").length}
+                    </p>
+                </div>
+
+                <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Analyzed
+                    </p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                        {incidents.filter((incident) => incident.status === "analyzed").length}
+                    </p>
+                </div>
+            </div>
+
+            {incidents.length === 0 ? (
+                <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5">
+                    <p className="text-gray-500 dark:text-gray-400">
+                        No incidents yet. Create a failed request, then click Detect Latest Incident.
+                    </p>
+                </div>
+            ) : (
+                <div className="space-y-4">
+                    {incidents.map((incident) => (
+                        <Link
+                            key={incident.id}
+                            to={`/incidents/${incident.id}`}
+                            className="block rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 hover:border-blue-500 dark:hover:border-blue-500 transition"
+                        >
+                            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <h2 className="font-semibold text-gray-900 dark:text-white">
+                                            {incident.title}
+                                        </h2>
+
+                                        <span className={`text-xs px-2 py-1 rounded-full ${getSeverityClass(incident.severity)}`}>
+                                            {incident.severity || "unknown"}
+                                        </span>
+
+                                        <span className={`text-xs px-2 py-1 rounded-full ${getStatusClass(incident.status)}`}>
+                                            {incident.status || "open"}
+                                        </span>
+                                    </div>
+
+                                    <p className="mt-2 text-sm text-gray-500 dark:text-gray-400 break-all">
+                                        Trace: {incident.trace_id || "-"}
+                                    </p>
+
+                                    <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                                        Root service: {incident.root_service_name || "Not analyzed yet"}
+                                    </p>
+                                </div>
+
+                                <div className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                                    {formatDate(incident.created_at)}
+                                </div>
+                            </div>
+                        </Link>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+export default Incidents;
+</file>
+
+<file path="frontend/src/pages/Logs.jsx">
+import { useEffect, useState } from "react";
+import api from "../api/api";
+
+function Logs() {
+    const [logs, setLogs] = useState([]);
+
+    useEffect(() => {
+        async function loadLogs() {
+            try {
+                const res = await api.get("/logs");
+                setLogs(res.data || []);
+            } catch (err) {
+                console.log(err.message);
+            }
+        }
+
+        loadLogs();
+    }, []);
+
+    return (
+        <div className="space-y-5">
+            <div>
+                <h2 className="text-3xl font-black tracking-tight">Error Logs</h2>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    Failure records captured from service requests.
+                </p>
+            </div>
+
+            <div className="space-y-3">
+                {logs.length === 0 ? (
+                    <div className="rounded-3xl border border-slate-200 bg-white p-5 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400">
+                        No error logs found.
+                    </div>
+                ) : (
+                    logs.map((log) => (
+                        <div
+                            key={log.id}
+                            className="rounded-3xl border border-red-200 bg-red-50 p-4 shadow-sm dark:border-red-900/60 dark:bg-red-950/20"
+                        >
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                <p className="font-bold text-red-600 dark:text-red-400">
+                                    {log.service_name}
+                                </p>
+                                <span className="w-fit rounded-full bg-red-500/10 px-3 py-1 text-xs font-black text-red-500">
+                                    {log.status_code}
+                                </span>
+                            </div>
+
+                            <p className="mt-3 text-sm text-slate-700 dark:text-slate-300">
+                                {log.message}
+                            </p>
+
+                            <p className="mt-2 break-all font-mono text-xs text-slate-500">
+                                {log.trace_id}
+                            </p>
+                        </div>
+                    ))
+                )}
+            </div>
+        </div>
+    );
+}
+
+export default Logs;
+</file>
+
+<file path="frontend/src/pages/Services.jsx">
+import { useEffect, useState } from "react";
+import { getServices, getDependencies } from "../api/api";
+
+function Services() {
+    const [services, setServices] = useState([]);
+    const [dependencies, setDependencies] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+
+    async function loadData() {
+        try {
+            setLoading(true);
+            setError("");
+
+            const [servicesRes, dependenciesRes] = await Promise.all([
+                getServices(),
+                getDependencies()
+            ]);
+
+            setServices(servicesRes.data);
+            setDependencies(dependenciesRes.data);
+        } catch (err) {
+            setError("Failed to load service graph");
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    useEffect(() => {
+        loadData();
+    }, []);
+
+    function isRecentlySeen(lastSeenAt) {
+        if (!lastSeenAt) return false;
+
+        const lastSeen = new Date(lastSeenAt).getTime();
+        const now = Date.now();
+
+        return now - lastSeen < 5 * 60 * 1000;
+    }
+
+    if (loading) {
+        return (
+            <div className="p-6">
+                <p className="text-gray-500 dark:text-gray-300">
+                    Loading service dependency graph...
+                </p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="p-6 space-y-6">
+            <div className="flex items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+                        Services
+                    </h1>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Runtime service registry and dependency graph discovered from traffic.
+                    </p>
+                </div>
+
+                <button
+                    onClick={loadData}
+                    className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm hover:bg-blue-700"
+                >
+                    Refresh
+                </button>
+            </div>
+
+            {error && (
+                <div className="p-4 rounded-lg bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                    {error}
+                </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Registered Services
+                    </p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                        {services.length}
+                    </p>
+                </div>
+
+                <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Discovered Dependencies
+                    </p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                        {dependencies.length}
+                    </p>
+                </div>
+
+                <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Recently Active
+                    </p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                        {services.filter(service => isRecentlySeen(service.last_seen_at)).length}
+                    </p>
+                </div>
+            </div>
+
+            <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5">
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+                    Runtime Dependency Graph
+                </h2>
+
+                {dependencies.length === 0 ? (
+                    <div className="text-gray-500 dark:text-gray-400 text-sm">
+                        No dependencies discovered yet. Run a demo order once to generate service traffic.
+                    </div>
+                ) : (
+                    <div className="space-y-3">
+                        {dependencies.map((dep) => (
+                            <div
+                                key={dep.id}
+                                className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 p-4 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+                            >
+                                <div className="flex items-center gap-3 flex-wrap">
+                                    <span className="px-3 py-2 rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 font-medium">
+                                        {dep.from_service}
+                                    </span>
+
+                                    <span className="text-gray-400">
+                                        →
+                                    </span>
+
+                                    <span className="px-3 py-2 rounded-lg bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300 font-medium">
+                                        {dep.to_service}
+                                    </span>
+                                </div>
+
+                                <div className="text-sm text-gray-500 dark:text-gray-400">
+                                    {dep.dependency_type} · {dep.call_count} calls
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+
+            <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5">
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+                    Service Registry
+                </h2>
+
+                {services.length === 0 ? (
+                    <div className="text-gray-500 dark:text-gray-400 text-sm">
+                        No services registered yet.
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                        {services.map((service) => (
+                            <div
+                                key={service.id}
+                                className="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+                            >
+                                <div className="flex items-center justify-between gap-3">
+                                    <h3 className="font-semibold text-gray-900 dark:text-white">
+                                        {service.service_name}
+                                    </h3>
+
+                                    <span
+                                        className={
+                                            isRecentlySeen(service.last_seen_at)
+                                                ? "text-xs px-2 py-1 rounded-full bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300"
+                                                : "text-xs px-2 py-1 rounded-full bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300"
+                                        }
+                                    >
+                                        {isRecentlySeen(service.last_seen_at) ? "active" : "idle"}
+                                    </span>
+                                </div>
+
+                                <div className="mt-3 space-y-1 text-sm text-gray-500 dark:text-gray-400">
+                                    <p>Type: {service.service_type || "backend"}</p>
+                                    <p>Port: {service.port || "unknown"}</p>
+                                    <p>Outgoing: {service.outgoing_dependencies}</p>
+                                    <p>Incoming: {service.incoming_dependencies}</p>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+export default Services;
+</file>
+
+<file path="frontend/src/pages/TraceDetails.jsx">
+import { useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
+import { getTraceDetails } from "../api/api";
+
+function TraceDetails() {
+    const { traceId } = useParams();
+
+    const [spans, setSpans] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+
+    async function loadTrace() {
+        try {
+            setLoading(true);
+            setError("");
+
+            const res = await getTraceDetails(traceId);
+            setSpans(res.data || []);
+        } catch (err) {
+            console.log(err);
+            setError("Failed to load trace details");
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    useEffect(() => {
+        loadTrace();
+    }, [traceId]);
+
+    function formatDate(value) {
+        if (!value) return "-";
+        return new Date(value).toLocaleString();
+    }
+
+    function isErrorSpan(span) {
+        return Number(span.is_error) === 1 || span.is_error === true;
+    }
+
+    function getStartedTime(span) {
+        if (!span.started_at) return 0;
+        return new Date(span.started_at).getTime();
+    }
+
+    function getEndedTime(span) {
+        if (!span.ended_at) return getStartedTime(span) + Number(span.duration_ms || 0);
+        return new Date(span.ended_at).getTime();
+    }
+
+    function getTraceStartTime() {
+        if (spans.length === 0) return null;
+
+        let mn = Infinity;
+
+        for (const span of spans) {
+            const t = getStartedTime(span);
+            if (t) mn = Math.min(mn, t);
+        }
+
+        return mn === Infinity ? null : mn;
+    }
+
+    function getTraceEndTime() {
+        if (spans.length === 0) return null;
+
+        let mx = 0;
+
+        for (const span of spans) {
+            const t = getEndedTime(span);
+            if (t) mx = Math.max(mx, t);
+        }
+
+        return mx || null;
+    }
+
+    function getTraceDuration() {
+        const start = getTraceStartTime();
+        const end = getTraceEndTime();
+
+        if (!start || !end) return 1;
+
+        return Math.max(end - start, 1);
+    }
+
+    function getOffsetPercent(span) {
+        const traceStart = getTraceStartTime();
+
+        if (!traceStart || !span.started_at) return 0;
+
+        const offset = getStartedTime(span) - traceStart;
+        return Math.max(0, Math.min(100, (offset / getTraceDuration()) * 100));
+    }
+
+    function getWidthPercent(span) {
+        const duration = Number(span.duration_ms || 0);
+        const width = (duration / getTraceDuration()) * 100;
+
+        return Math.max(2, Math.min(100, width));
+    }
+
+    function buildTraceTree() {
+        const bySpanId = {};
+        const children = {};
+        const roots = [];
+
+        const sortedSpans = [...spans].sort((a, b) => {
+            return getStartedTime(a) - getStartedTime(b);
+        });
+
+        for (const span of sortedSpans) {
+            bySpanId[span.span_id] = span;
+            children[span.span_id] = [];
+        }
+
+        for (const span of sortedSpans) {
+            if (span.parent_span_id && bySpanId[span.parent_span_id]) {
+                children[span.parent_span_id].push(span);
+            } else {
+                roots.push(span);
+            }
+        }
+
+        for (const spanId in children) {
+            children[spanId].sort((a, b) => {
+                return getStartedTime(a) - getStartedTime(b);
+            });
+        }
+
+        return { roots, children };
+    }
+
+    function getLevelPadding(level) {
+        return `${level * 28}px`;
+    }
+
+    function renderSpanNode(span, level, tree) {
+        const childSpans = tree.children[span.span_id] || [];
+        const error = isErrorSpan(span);
+
+        return (
+            <div key={span.id} className="space-y-3">
+                <div
+                    className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"
+                    style={{ marginLeft: getLevelPadding(level) }}
+                >
+                    <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                    className={
+                                        error
+                                            ? "w-3 h-3 rounded-full bg-red-500"
+                                            : "w-3 h-3 rounded-full bg-green-500"
+                                    }
+                                />
+
+                                <span className="font-semibold text-gray-900 dark:text-white">
+                                    {span.service_name}
+                                </span>
+
+                                <span className="text-xs px-2 py-1 rounded-full bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                                    {span.method || "-"} {span.route_path || "-"}
+                                </span>
+
+                                <span
+                                    className={
+                                        error
+                                            ? "text-xs px-2 py-1 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                                            : "text-xs px-2 py-1 rounded-full bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300"
+                                    }
+                                >
+                                    {span.status_code || "-"}
+                                </span>
+                            </div>
+
+                            <div className="mt-2 grid grid-cols-1 lg:grid-cols-2 gap-1 text-xs text-gray-500 dark:text-gray-400">
+                                <p className="break-all">
+                                    span: {span.span_id}
+                                </p>
+
+                                <p className="break-all">
+                                    parent: {span.parent_span_id || "-"}
+                                </p>
+                            </div>
+
+                            {span.error_message && (
+                                <p className="mt-3 text-sm text-red-600 dark:text-red-300">
+                                    {span.error_message}
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                            {span.duration_ms || 0} ms
+                        </div>
+                    </div>
+
+                    <div className="mt-4">
+                        <div className="h-4 rounded-full bg-gray-100 dark:bg-gray-800 relative overflow-hidden">
+                            <div
+                                className={
+                                    error
+                                        ? "absolute top-0 h-4 rounded-full bg-red-500"
+                                        : "absolute top-0 h-4 rounded-full bg-blue-500"
+                                }
+                                style={{
+                                    left: `${getOffsetPercent(span)}%`,
+                                    width: `${getWidthPercent(span)}%`
+                                }}
+                            />
+                        </div>
+
+                        <div className="mt-1 flex justify-between text-[11px] text-gray-400 dark:text-gray-500">
+                            <span>{formatDate(span.started_at)}</span>
+                            <span>{span.duration_ms || 0} ms</span>
+                        </div>
+                    </div>
+                </div>
+
+                {childSpans.map((child) => renderSpanNode(child, level + 1, tree))}
+            </div>
+        );
+    }
+
+    const tree = buildTraceTree();
+
+    const totalSpans = spans.length;
+    const errorSpans = spans.filter((span) => isErrorSpan(span)).length;
+    const servicesCount = new Set(spans.map((span) => span.service_name)).size;
+    const traceDuration = getTraceDuration();
+
+    if (loading) {
+        return (
+            <div className="p-6">
+                <p className="text-gray-500 dark:text-gray-300">
+                    Loading trace details...
+                </p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="p-6 space-y-6">
+            <div className="flex items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+                        Trace Details
+                    </h1>
+
+                    <p className="text-sm text-gray-500 dark:text-gray-400 break-all">
+                        {traceId}
+                    </p>
+                </div>
+
+                <button
+                    onClick={loadTrace}
+                    className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm hover:bg-blue-700"
+                >
+                    Refresh
+                </button>
+            </div>
+
+            {error && (
+                <div className="p-4 rounded-lg bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                    {error}
+                </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Total Spans
+                    </p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                        {totalSpans}
+                    </p>
+                </div>
+
+                <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Error Spans
+                    </p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                        {errorSpans}
+                    </p>
+                </div>
+
+                <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Services
+                    </p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                        {servicesCount}
+                    </p>
+                </div>
+
+                <div className="rounded-xl p-5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Duration
+                    </p>
+                    <p className="text-3xl font-bold text-gray-900 dark:text-white">
+                        {traceDuration} ms
+                    </p>
+                </div>
+            </div>
+
+            <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5">
+                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mb-5">
+                    <div>
+                        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+                            Trace Tree & Waterfall
+                        </h2>
+
+                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                            Parent-child request flow across services.
+                        </p>
+                    </div>
+
+                    <div className="text-sm text-gray-500 dark:text-gray-400">
+                        Started: {formatDate(getTraceStartTime())}
+                    </div>
+                </div>
+
+                {spans.length === 0 ? (
+                    <p className="text-gray-500 dark:text-gray-400">
+                        No spans found for this trace.
+                    </p>
+                ) : (
+                    <div className="space-y-4 overflow-x-auto pb-2">
+                        <div className="min-w-[760px] space-y-4">
+                            {tree.roots.map((root) => renderSpanNode(root, 0, tree))}
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5">
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+                    Raw Spans
+                </h2>
+
+                {spans.length === 0 ? (
+                    <p className="text-gray-500 dark:text-gray-400">
+                        No spans found.
+                    </p>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="min-w-full text-sm">
+                            <thead>
+                                <tr className="text-left text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-800">
+                                    <th className="py-3 pr-4">Service</th>
+                                    <th className="py-3 pr-4">Route</th>
+                                    <th className="py-3 pr-4">Status</th>
+                                    <th className="py-3 pr-4">Duration</th>
+                                    <th className="py-3 pr-4">Span ID</th>
+                                    <th className="py-3 pr-4">Parent Span</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+                                {spans.map((span) => {
+                                    const error = isErrorSpan(span);
+
+                                    return (
+                                        <tr
+                                            key={span.id}
+                                            className="border-b border-gray-100 dark:border-gray-800 text-gray-700 dark:text-gray-300"
+                                        >
+                                            <td className="py-3 pr-4 font-medium">
+                                                {span.service_name}
+                                            </td>
+
+                                            <td className="py-3 pr-4">
+                                                {span.method || "-"} {span.route_path || "-"}
+                                            </td>
+
+                                            <td className="py-3 pr-4">
+                                                <span
+                                                    className={
+                                                        error
+                                                            ? "px-2 py-1 rounded-full text-xs bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                                                            : "px-2 py-1 rounded-full text-xs bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300"
+                                                    }
+                                                >
+                                                    {span.status_code || "-"}
+                                                </span>
+                                            </td>
+
+                                            <td className="py-3 pr-4">
+                                                {span.duration_ms || 0} ms
+                                            </td>
+
+                                            <td className="py-3 pr-4 max-w-xs truncate">
+                                                {span.span_id}
+                                            </td>
+
+                                            <td className="py-3 pr-4 max-w-xs truncate">
+                                                {span.parent_span_id || "-"}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+export default TraceDetails;
+</file>
+
+<file path="frontend/src/pages/Traces.jsx">
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { getTraces, deleteTrace } from "../api/api";
+
+function Traces() {
+    const [traces, setTraces] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+
+    async function loadTraces() {
+        try {
+            setLoading(true);
+            setError("");
+
+            const res = await getTraces();
+            setTraces(res.data || []);
+        } catch (err) {
+            console.log(err);
+            setError("Failed to load traces from TracePilot backend");
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    async function handleDelete(traceId) {
+        const ok = window.confirm(
+            "Delete this trace along with all related logs, incidents and RCA reports?"
+        );
+
+        if (!ok) return;
+
+        try {
+            await deleteTrace(traceId);
+            loadTraces();
+        } catch (err) {
+            console.log(err);
+            alert("Failed to delete trace.");
+        }
+    }
+
+    useEffect(() => {
+        loadTraces();
+    }, []);
+
+    function formatDate(value) {
+        if (!value) return "-";
+        return new Date(value).toLocaleString();
+    }
+
+    function getStatus(trace) {
+        const errorCount = Number(trace.error_count || 0);
+
+        if (errorCount > 0) {
+            return {
+                text: "Failed",
+                className: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+            };
+        }
+
+        return {
+            text: "Success",
+            className: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300"
+        };
+    }
+
+    if (loading) {
+        return (
+            <div className="p-6">
+                <p className="text-gray-500 dark:text-gray-300">
+                    Loading traces...
+                </p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="p-6 space-y-6">
+            <div className="flex items-center justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+                        Traces
+                    </h1>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                        Complete request journeys across microservices.
+                    </p>
+                </div>
+
+                <button
+                    onClick={loadTraces}
+                    className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm hover:bg-blue-700"
+                >
+                    Refresh
+                </button>
+            </div>
+
+            {error && (
+                <div className="p-4 rounded-lg bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                    {error}
+                </div>
+            )}
+
+            {traces.length === 0 ? (
+                <div className="rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5">
+                    <p className="text-gray-500 dark:text-gray-400">
+                        No traces found. Run one request using POST http://localhost:7000/demo/order.
+                    </p>
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 gap-4">
+                    {traces.map((trace) => {
+                        const status = getStatus(trace);
+
+                        return (
+                            <Link
+                                key={trace.trace_id}
+                                to={`/traces/${trace.trace_id}`}
+                                className="block rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 p-5 hover:border-blue-500 dark:hover:border-blue-500 transition"
+                            >
+                                <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+                                    <div className="flex flex-col gap-3">
+                                        <div className="flex items-center gap-3 flex-wrap">
+                                            <h2 className="font-semibold text-gray-900 dark:text-white">
+                                                Trace
+                                            </h2>
+
+                                            <span className={`text-xs px-2 py-1 rounded-full ${status.className}`}>
+                                                {status.text}
+                                            </span>
+                                        </div>
+
+                                        <p className="text-sm text-gray-500 dark:text-gray-400 break-all">
+                                            {trace.trace_id}
+                                        </p>
+
+                                        <button
+                                            onClick={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                                handleDelete(trace.trace_id);
+                                            }}
+                                            className="w-fit rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                                        >
+                                            Delete Trace
+                                        </button>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                                        <div>
+                                            <p className="text-gray-500 dark:text-gray-400">
+                                                Spans
+                                            </p>
+                                            <p className="font-semibold text-gray-900 dark:text-white">
+                                                {trace.total_spans || 0}
+                                            </p>
+                                        </div>
+
+                                        <div>
+                                            <p className="text-gray-500 dark:text-gray-400">
+                                                Errors
+                                            </p>
+                                            <p className="font-semibold text-gray-900 dark:text-white">
+                                                {trace.error_count || 0}
+                                            </p>
+                                        </div>
+
+                                        <div>
+                                            <p className="text-gray-500 dark:text-gray-400">
+                                                Max Duration
+                                            </p>
+                                            <p className="font-semibold text-gray-900 dark:text-white">
+                                                {trace.max_duration_ms || 0} ms
+                                            </p>
+                                        </div>
+
+                                        <div>
+                                            <p className="text-gray-500 dark:text-gray-400">
+                                                Started
+                                            </p>
+                                            <p className="font-semibold text-gray-900 dark:text-white">
+                                                {formatDate(trace.started_at)}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </Link>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
+}
+
+export default Traces;
+</file>
+
+<file path="frontend/src/App.css">
+.counter {
+  font-size: 16px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 2px solid transparent;
+  transition: border-color 0.3s;
+  margin-bottom: 24px;
+
+  &:hover {
+    border-color: var(--accent-border);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.hero {
+  position: relative;
+
+  .base,
+  .framework,
+  .vite {
+    inset-inline: 0;
+    margin: 0 auto;
+  }
+
+  .base {
+    width: 170px;
+    position: relative;
+    z-index: 0;
+  }
+
+  .framework,
+  .vite {
+    position: absolute;
+  }
+
+  .framework {
+    z-index: 1;
+    top: 34px;
+    height: 28px;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
+      scale(1.4);
+  }
+
+  .vite {
+    z-index: 0;
+    top: 107px;
+    height: 26px;
+    width: auto;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
+      scale(0.8);
+  }
+}
+
+#center {
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+  place-content: center;
+  place-items: center;
+  flex-grow: 1;
+
+  @media (max-width: 1024px) {
+    padding: 32px 20px 24px;
+    gap: 18px;
+  }
+}
+
+#next-steps {
+  display: flex;
+  border-top: 1px solid var(--border);
+  text-align: left;
+
+  & > div {
+    flex: 1 1 0;
+    padding: 32px;
+    @media (max-width: 1024px) {
+      padding: 24px 20px;
+    }
+  }
+
+  .icon {
+    margin-bottom: 16px;
+    width: 22px;
+    height: 22px;
+  }
+
+  @media (max-width: 1024px) {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+#docs {
+  border-right: 1px solid var(--border);
+
+  @media (max-width: 1024px) {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+#next-steps ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+  margin: 32px 0 0;
+
+  .logo {
+    height: 18px;
+  }
+
+  a {
+    color: var(--text-h);
+    font-size: 16px;
+    border-radius: 6px;
+    background: var(--social-bg);
+    display: flex;
+    padding: 6px 12px;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+    transition: box-shadow 0.3s;
+
+    &:hover {
+      box-shadow: var(--shadow);
+    }
+    .button-icon {
+      height: 18px;
+      width: 18px;
+    }
+  }
+
+  @media (max-width: 1024px) {
+    margin-top: 20px;
+    flex-wrap: wrap;
+    justify-content: center;
+
+    li {
+      flex: 1 1 calc(50% - 8px);
+    }
+
+    a {
+      width: 100%;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+  }
+}
+
+#spacer {
+  height: 88px;
+  border-top: 1px solid var(--border);
+  @media (max-width: 1024px) {
+    height: 48px;
+  }
+}
+
+.ticks {
+  position: relative;
+  width: 100%;
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: -4.5px;
+    border: 5px solid transparent;
+  }
+
+  &::before {
+    left: 0;
+    border-left-color: var(--border);
+  }
+  &::after {
+    right: 0;
+    border-right-color: var(--border);
+  }
+}
+</file>
+
+<file path="frontend/src/App.jsx">
+import { Routes, Route } from "react-router-dom";
+import { useEffect, useState } from "react";
+import Sidebar from "./components/Sidebar";
+import Topbar from "./components/Topbar";
+import Dashboard from "./pages/Dashboard";
+import Traces from "./pages/Traces";
+import TraceDetails from "./pages/TraceDetails";
+import Logs from "./pages/Logs";
+import Services from "./pages/Services";
+import Incidents from "./pages/Incidents";
+import IncidentDetails from "./pages/IncidentDetails";
+
+function App() {
+    const [theme, setTheme] = useState(() => {
+        return localStorage.getItem("theme") || "dark";
+    });
+
+    useEffect(() => {
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        localStorage.setItem("theme", theme);
+    }, [theme]);
+
+    return (
+        <div className="min-h-screen bg-slate-50 text-slate-950 transition-colors duration-300 dark:bg-[#070b14] dark:text-slate-100">
+            <div className="flex min-h-screen flex-col lg:flex-row">
+                <Sidebar />
+
+                <main className="min-w-0 flex-1 lg:ml-64">
+                    <Topbar theme={theme} setTheme={setTheme} />
+
+                    <div className="px-4 pb-8 pt-3 sm:px-6 lg:px-8">
+                        <Routes>
+                            <Route path="/" element={<Dashboard />} />
+                            <Route path="/traces" element={<Traces />} />
+                            <Route path="/traces/:traceId" element={<TraceDetails />} />
+                            <Route path="/logs" element={<Logs />} />
+                            <Route path="/services" element={<Services />} />
+                            <Route path="/incidents" element={<Incidents />} />
+                            <Route path="/incidents/:id" element={<IncidentDetails />} />
+                        </Routes>
+                    </div>
+                </main>
+            </div>
+        </div>
+    );
+}
+
+export default App;
+</file>
+
+<file path="frontend/src/index.css">
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    margin: 0;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.35);
+    border-radius: 999px;
+}
+</file>
+
+<file path="frontend/src/main.jsx">
+import React from "react";
+import ReactDOM from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
+import App from "./App.jsx";
+import "./index.css";
+
+ReactDOM.createRoot(document.getElementById("root")).render(
+    <React.StrictMode>
+        <BrowserRouter>
+            <App />
+        </BrowserRouter>
+    </React.StrictMode>
+);
+</file>
+
+<file path="frontend/.gitignore">
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+</file>
+
+<file path="frontend/eslint.config.js">
+import js from '@eslint/js'
+import globals from 'globals'
+import reactHooks from 'eslint-plugin-react-hooks'
+import reactRefresh from 'eslint-plugin-react-refresh'
+import { defineConfig, globalIgnores } from 'eslint/config'
+
+export default defineConfig([
+  globalIgnores(['dist']),
+  {
+    files: ['**/*.{js,jsx}'],
+    extends: [
+      js.configs.recommended,
+      reactHooks.configs.flat.recommended,
+      reactRefresh.configs.vite,
+    ],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+  },
+])
+</file>
+
+<file path="frontend/index.html">
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>frontend</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+</file>
+
+<file path="frontend/package.json">
+{
+  "name": "frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "lint": "eslint .",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.1",
+    "axios": "^1.18.1",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "react-router-dom": "^7.18.0",
+    "tailwindcss": "^4.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.2",
+    "eslint": "^10.5.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.3",
+    "globals": "^17.6.0",
+    "vite": "^8.1.0"
+  }
+}
+</file>
+
+<file path="frontend/README.md">
+# React + Vite
+
+This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+
+Currently, two official plugins are available:
+
+- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
+- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+
+## React Compiler
+
+The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+
+## Expanding the ESLint configuration
+
+If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+</file>
+
+<file path="frontend/vite.config.js">
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+
+export default defineConfig({
+    plugins: [react(), tailwindcss()]
+});
+</file>
+
+</files>
